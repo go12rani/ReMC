@@ -11,12 +11,16 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.provider.DocumentsContract
+import android.app.AlertDialog
+import android.net.Uri
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import dev.remc.app.playit.PlayitManager
+import dev.remc.app.playit.PlayitState
 import dev.remc.app.server.Net
 import dev.remc.app.server.ServerDocumentsProvider
 import dev.remc.app.server.ServerManager
@@ -29,6 +33,10 @@ class DashboardActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var address: TextView
     private lateinit var warn: TextView
+    private lateinit var playitInfo: TextView
+    private lateinit var playitBtn: Button
+    private lateinit var playitCopy: Button
+    private lateinit var playit: PlayitManager
     private var tickCount = 0
     private lateinit var eulaBox: LinearLayout
     private lateinit var startBtn: Button
@@ -45,6 +53,7 @@ class DashboardActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         mgr = ServerManager.get(this)
+        playit = PlayitManager.get(this)
         if (!GuideActivity.done(this)) startActivity(Intent(this, GuideActivity::class.java))
         if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
@@ -55,6 +64,13 @@ class DashboardActivity : Activity() {
         warn = TextView(this).apply {
             setTextColor(0xFFB00020.toInt())
             setOnClickListener { startActivity(Intent(this@DashboardActivity, GuideActivity::class.java)) }
+        }
+        playitInfo = TextView(this).apply { setTextIsSelectable(true); textSize = 14f }
+        playitBtn = Button(this).apply { setOnClickListener { onPlayitButton() } }
+        playitCopy = Button(this).apply { text = "외부 주소 복사"; setOnClickListener { copyExternal() } }
+        val playitRow = LinearLayout(this).apply {
+            addView(playitBtn, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(playitCopy, LinearLayout.LayoutParams(0, -2, 1f))
         }
         val toolRow2 = LinearLayout(this).apply {
             addView(Button(context).apply { text = "안내"; setOnClickListener { startActivity(Intent(context, GuideActivity::class.java)) } }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -93,7 +109,7 @@ class DashboardActivity : Activity() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad * 2, pad, pad)
-            addView(status); addView(warn); addView(address); addView(toolRow); addView(toolRow2); addView(eulaBox); addView(row)
+            addView(status); addView(warn); addView(address); addView(toolRow); addView(toolRow2); addView(playitInfo); addView(playitRow); addView(eulaBox); addView(row)
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(cmdRow)
         })
@@ -116,6 +132,7 @@ class DashboardActivity : Activity() {
 
     private fun refresh() {
         if (tickCount++ % 5 == 0) updateAddress()
+        updatePlayit()
         val s = mgr.state
         status.text = "상태: $s" + (mgr.paperVersion()?.let { " · Paper $it" } ?: "")
         eulaBox.visibility = if (mgr.eulaAccepted()) android.view.View.GONE else android.view.View.VISIBLE
@@ -131,6 +148,52 @@ class DashboardActivity : Activity() {
     }
 
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()
+
+    private fun updatePlayit() {
+        val st = playit.state
+        val head = when (st) {
+            PlayitState.NOT_LINKED -> "외부 접속(playit.gg): 설정 안 됨\n공유기 설정 없이 다른 네트워크의 친구도 접속할 수 있습니다."
+            PlayitState.WAITING_APPROVAL -> "외부 접속: 승인 대기 중…"
+            PlayitState.LINKED -> "외부 접속: playit 연결됨 (서버를 시작하면 주소가 나타납니다)"
+            PlayitState.STARTING -> "외부 접속: 시작 중…"
+            PlayitState.ONLINE -> "외부 접속 주소:"
+            PlayitState.ERROR -> "외부 접속: 문제 발생"
+        }
+        playitInfo.text = listOfNotNull(head, playit.address, playit.message.takeIf { it.isNotEmpty() }).joinToString("\n")
+        playitBtn.text = when (st) {
+            PlayitState.NOT_LINKED -> "외부 접속 설정"
+            PlayitState.WAITING_APPROVAL -> "승인 링크 열기"
+            else -> "playit 연결 해제"
+        }
+        playitCopy.visibility = if (playit.address != null) android.view.View.VISIBLE else android.view.View.GONE
+    }
+
+    private fun onPlayitButton() {
+        when (playit.state) {
+            PlayitState.NOT_LINKED -> {
+                playit.startLink()
+                // give the claim thread a moment to produce the URL, then open it
+                ui.postDelayed({ openClaimLink() }, 600)
+            }
+            PlayitState.WAITING_APPROVAL -> openClaimLink()
+            else -> AlertDialog.Builder(this)
+                .setMessage("playit 계정 연결을 해제할까요? (playit.gg 계정의 터널은 그대로 남습니다)")
+                .setPositiveButton("해제") { _, _ -> playit.unlink() }
+                .setNegativeButton("취소", null).show()
+        }
+    }
+
+    private fun openClaimLink() {
+        val url = playit.claimUrl ?: return
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        catch (_: Exception) { toast("브라우저를 열 수 없습니다: $url") }
+    }
+
+    private fun copyExternal() {
+        val a = playit.address ?: return
+        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ReMC", a))
+        toast("복사됨: $a")
+    }
 
     private fun addresses(): List<String> {
         val port = Net.serverPort(mgr.serverDir)

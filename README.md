@@ -7,7 +7,7 @@
 ## 빌드
 ```bash
 echo "sdk.dir=$ANDROID_HOME" > local.properties
-./scripts/build-launcher.sh && ./scripts/fetch-termux-jre.sh   # NDK 런처 + Termux JDK 21 번들
+./scripts/build-launcher.sh && ./scripts/build-playit.sh && ./scripts/fetch-termux-jre.sh   # NDK 런처 + playit 에이전트(소스 빌드) + JDK 25
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```

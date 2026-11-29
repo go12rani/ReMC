@@ -33,12 +33,16 @@ class ServerService : Service() {
 
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
         ServerManager.get(this).onStopped = { stopSelf() }
+        // external access: run the playit agent while the server runs (no-op if not linked)
+        val sm = ServerManager.get(this)
+        dev.remc.app.playit.PlayitManager.get(this).startDaemon(Net.serverPort(sm.serverDir))
         return START_NOT_STICKY   // if Android kills us the server child is gone too; do not respawn an empty service
     }
     override fun onBind(i: Intent?): IBinder? = null
 
     override fun onDestroy() {
         ServerManager.get(this).onStopped = null
+        dev.remc.app.playit.PlayitManager.get(this).stopDaemon()
         ServerManager.get(this).stop()
         wake?.release(); wifi?.release()
         super.onDestroy()

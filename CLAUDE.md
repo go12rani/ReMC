@@ -8,7 +8,7 @@
 - **(변경됨, 사용자 결정)** 로컬 HTTP 서버·WebView·React/shadcn 전부 제거. UI 는 순수 네이티브 Views(`DashboardActivity`)가 `ServerManager` 를 직접 호출. 대가: 같은 Wi-Fi PC 브라우저 접속 불가. 장점: 의존성 0, APK 작음, LAN 노출/인증 문제 없음. 웹 대시보드가 필요해지면 `ServerManager` 위에 얹으면 됨(HttpApi 는 git 이력에 있음).
 - **자바 실행**: aarch64 JRE를 `jniLibs`에 넣고 `nativeLibraryDir`에서 실행 (Android 10+ 앱 데이터 폴더 exec 금지 우회).
 - 서버는 Paper 기본. 폰 RAM으로 `-Xmx`/`view-distance` 자동 결정.
-- 외부 접속: playit.gg 에이전트를 같은 방식으로 번들.
+- 외부 접속: playit.gg 에이전트(`playitd`)를 **소스에서 빌드**해 같은 방식으로 번들. 서드파티 목록은 NOTICE.md.
 - 배포: GitHub APK 우선, F-Droid 목표 (→ 번들 바이너리의 출처/재현성/라이선스를 명시해야 함).
 - minSdk 29, targetSdk 34, arm64-v8a only. 패키지 `dev.remc.app`.
 
@@ -56,14 +56,22 @@ Termux JDK 21 의 `libjli.so` 에는 `JAVA_HOME` 처리가 없고 `/proc/self/ex
 3. [~] 포그라운드 서비스(`ServerService`, specialUse, wake+wifi lock), `ServerManager`(자식 프로세스, graceful stop), 콘솔 링버퍼 + 브릿지 `console(since)` 폴링 — **빌드만 검증, 실기기 미검증**
 4. [~] `PaperDownloader`(Fill v3 API, SHA-256 검증) ✅ 실기기에서 다운로드·Paperclip 실행 확인 + EULA(동의 버튼 후에만 eula.txt 작성). 서버 부팅은 Java 25 번들 후 재검증.
 5. [x] ~~shadcn 대시보드~~ → 네이티브 `DashboardActivity` 로 대체 (설정 화면은 Step 7 과 함께)
-6. [ ] playit 터널 연동
+6. [~] playit 터널 연동 — `PlayitManager`/`PlayitApi`(claim 링크 승인 → 에이전트 키 저장 → `libplayitd.so` 실행 → `/agents/rundata` 폴링으로 주소 표시, minecraft-java 터널 없으면 `/tunnels/create` 자동 시도). **빌드만 검증, 실기기 미검증**
 7. [x] RAM 자동 튜닝(`Tuning`: 힙/view-distance/simulation-distance/max-players 티어, 사용자가 바꾼 server.properties 값은 보존) + 첫 실행 안내(`GuideActivity`: 배터리 최적화 제외, 발열/충전, 권장 인원). **빌드·로직 검증만, 화면 실기기 미검증**
 
 ## 개발 환경 메모
 - Android SDK: `/opt/android-sdk` (platforms;android-35, build-tools;35.0.0). `local.properties` 의 `sdk.dir` 로 지정(커밋 금지).
 - 이 클라우드 샌드박스는 네트워크 허용 목록이 있어 `dl.google.com`, GitHub 릴리스/아티팩트 접근이 별도 설정 필요. 폰이 없어 **실행 검증은 사용자 폰에서만** 가능.
-- 전체 빌드: `./scripts/build-launcher.sh && ./scripts/fetch-termux-jre.sh && ./tools/build-probe.sh && gradle :app:assembleDebug` (NDK: `sdkmanager "ndk;27.0.12077973"`).
+- 전체 빌드: `./scripts/build-launcher.sh && ./scripts/build-playit.sh && ./scripts/fetch-termux-jre.sh && ./tools/build-probe.sh && gradle :app:assembleDebug` (NDK: `sdkmanager "ndk;27.0.12077973"`).
 - 샌드박스는 aarch64/bionic 실행 불가 → 런처/JVM 은 컴파일·패키징만 검증됨.
+
+## playit (Step 6) 설계 메모
+- 바이너리: GitHub 릴리스는 샌드박스에서 막혀 있고 소스 빌드가 F-Droid 에도 맞음 → `scripts/build-playit.sh` 가 **고정 커밋(bddcbed, v2.0.2)** 을 `--locked` 로 aarch64-linux-android 크로스 빌드(Rust+NDK clang, rustls/ring) → `libplayitd.so`(5.6MB, bionic 전용 의존성). 업스트림 Docker 모드와 동일하게 `playitd --secret=<키> --platform-docker` 로 헤드리스 실행, 로그는 stdout → 서버 콘솔에 `[playit]` 접두사. IPC 소켓/인증서 경로는 앱 데이터로 지정.
+- 연결: 앱이 직접 claim API(`/claim/setup`,`/claim/exchange`, agent_type=self-managed)로 코드를 만들고 `https://playit.gg/claim/<code>` 를 브라우저로 열어 사용자가 승인 → 키를 `filesDir/playit/secret` 에 저장(앱 전용 권한). 비밀번호는 앱이 다루지 않음.
+- 주소: 데몬 로그엔 터널 개수만 나옴 → 앱이 `/agents/rundata`(헤더 `Authorization: Agent-Key <키>`)로 `tunnel_type=minecraft-java && local_port==server-port` 터널의 `assigned_domain`(+포트≠25565 면 `:port`)을 읽음. 터널이 없으면 `/tunnels/create`(origin agent, 127.0.0.1:<port>) 1회 시도, 실패(이메일 인증/프리미엄 등)하면 웹 대시보드 안내.
+- 수명: `ServerService` 가 서버와 함께 데몬을 띄우고 서비스 종료 시 내림. 서버 포트는 `server.properties`(최초엔 25565).
+- **미검증 가정**: JSON 응답 포장(`{"status":"success","data":…}`, 단위 enum 은 문자열)과 에이전트 키로 `/tunnels/create` 가 허용되는지는 소스 기반 추정. 데몬이 안드로이드에서 문제없이 뜨는지(unix_account/uzers, 소켓 경로)도 실기기 확인 필요.
+- playit 계정 필요(무료). 무료 계정의 터널 수/지역 제한은 playit 정책을 따름.
 
 ## 빈 곳 / TODO
 - 라이선스 미정 (JRE·playit 번들 재배포 조건과 함께 결정).
