@@ -50,24 +50,15 @@ class JavaProbe(private val context: Context, private val jre: JreManager) {
         val hsErr = File(context.cacheDir, "hs_err_probe.log").apply { delete() }
         val errFlag = "-XX:ErrorFile=${hsErr.absolutePath}"
 
-        var ok = false
-        val a1 = attempt("P1 native launcher -> Probe", jre.command(listOf(cp, errFlag, "-Xmx256M"), "Probe"), jre.environment(), ::out)
-        ok = a1
-        if (a1) {
+        val ok = attempt("P1 native launcher -> Probe", jre.command(listOf(cp, errFlag, "-Xmx256M"), "Probe"), jre.environment(), ::out)
+        if (ok) {
             attempt("P1b HTTPS check (needs internet)", jre.command(listOf(cp, "-Xmx256M"), "Probe", listOf("tls")), jre.environment(), ::out)
         } else {
-            val dbgEnv = jre.environment() + ("REMC_DEBUG" to "1")
-            attempt("P2 debug trace (realpath/stat diagnostics)", jre.command(listOf(cp, errFlag, "-Xmx256M"), "Probe"), dbgEnv, ::out)
-            // P3: libjvm copied into the JRE tree (JDK derives java.home from the real path of libjvm.so)
-            val copy = runCatching { jre.localJvmCopy() }
-            out("-- P3 prep: libjvm copy -> ${copy.getOrNull()} ${copy.exceptionOrNull() ?: ""}")
-            if (copy.isSuccess) {
-                ok = attempt("P3 libjvm copied into data dir", jre.command(listOf(cp, errFlag, "-Xmx256M"), "Probe", jvm = copy.getOrThrow()), dbgEnv, ::out)
-            }
+            attempt("P2 debug trace", jre.command(listOf(cp, errFlag, "-Xmx256M"), "Probe"), jre.environment() + ("REMC_DEBUG" to "1"), ::out)
             if (hsErr.exists()) { out("-- hs_err (first 60 lines) --"); hsErr.readLines().take(60).forEach { out("  $it") } }
         }
         out()
-        out(if (ok) "RESULT: OK${if (a1) "" else " (P3 방식만 성공)"} — JVM 부팅 및 Probe 실행 성공" else "RESULT: FAIL — 위 로그를 그대로 복사해서 가져오세요")
+        out(if (ok) "RESULT: OK — JVM 부팅 및 Probe 실행 성공" else "RESULT: FAIL — 위 로그를 그대로 복사해서 가져오세요")
         return sb.toString()
     }
 

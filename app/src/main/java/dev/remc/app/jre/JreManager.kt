@@ -46,7 +46,10 @@ class JreManager(private val context: Context) {
         // nativeLibraryDir contains a random suffix that changes on every (re)install, so key the marker on it.
         val marker = File(jreHome, ".farm")
         val stamp = nativeDir.absolutePath + "|" + entries.size
-        if (marker.exists() && marker.readText() == stamp) return "JRE 링크 트리 재사용 (${entries.size} 항목)"
+        if (marker.exists() && marker.readText() == stamp) {
+            ensureLocalJvm()
+            return "JRE 링크 트리 재사용 (${entries.size} 항목)"
+        }
 
         jreHome.deleteRecursively()
         jreHome.mkdirs()
@@ -64,6 +67,7 @@ class JreManager(private val context: Context) {
                 "L" -> Os.symlink(e[2], dest.absolutePath)
             }
         }
+        ensureLocalJvm()
         marker.writeText(stamp)
         return "JRE 링크 트리 생성 완료 (${entries.size} 항목, nativeDir에 없는 파일 $missing 개)"
     }
@@ -71,7 +75,7 @@ class JreManager(private val context: Context) {
     /** Environment for the launcher child process. libjvm's deps (libjava, libandroid-*, libc++_shared) live in nativeDir. */
     fun environment(): Map<String, String> = mapOf(
         "LD_LIBRARY_PATH" to nativeDir.absolutePath,
-        "REMC_JAVA_HOME" to jreHome.absolutePath,   // read by remc_launcher.c (realpath interposer)
+        "REMC_JAVA_HOME" to jreHome.absolutePath,   // only used by remc_launcher.c REMC_DEBUG diagnostics
         "HOME" to context.filesDir.absolutePath,
         "TMPDIR" to context.cacheDir.absolutePath,
     )
@@ -83,31 +87,37 @@ class JreManager(private val context: Context) {
         "-Djava.library.path=${nativeDir.absolutePath}",
         "-Djava.io.tmpdir=${context.cacheDir.absolutePath}",
         "-Dfile.encoding=UTF-8",
+        "-Duser.timezone=${java.util.TimeZone.getDefault().id}",   // Android has no /etc/localtime -> JVM would say GMT
         "-Xshare:off",            // no CDS archive in the flat layout
         "-XX:-UsePerfData",       // no /tmp/hsperfdata on Android
     )
 
     /**
-     * Fallback for the HotSpot java.home problem: put a real COPY of libjvm.so at <jre>/lib/server/libjvm.so so that
-     * realpath(libjvm) already lands inside the JRE tree (no interposer needed). Costs ~20MB of app storage.
+     * HotSpot derives java.home from the location of libjvm.so (dladdr; -Djava.home is ignored for this) and then
+     * requires <home>/lib/modules. Verified on device: loading libjvm from nativeLibraryDir fails with
+     * "Failed setting boot class path", so we keep a real COPY at <jre>/lib/server/libjvm.so and dlopen that.
+     * dlopen (mmap-exec) from app data is allowed on targetSdk 34; only execve is banned. Costs ~20MB of storage.
      */
-    fun localJvmCopy(): File {
-        val dst = File(jreHome, "lib/server/libjvm.so")
-        val src = libjvm()
+    private fun ensureLocalJvm(): File {
+        val dst = localJvm()
+        val src = File(nativeDir, "libjvm.so")
         if (!dst.exists() || java.nio.file.Files.isSymbolicLink(dst.toPath()) || dst.length() != src.length()) {
             dst.delete(); dst.parentFile?.mkdirs(); src.copyTo(dst, overwrite = true)
+            dst.setReadOnly()
         }
         return dst
     }
 
+    private fun localJvm(): File = File(jreHome, "lib/server/libjvm.so")
+
     fun launcher(): File = File(nativeDir, LAUNCHER_LIB)
-    fun libjvm(): File = File(nativeDir, "libjvm.so")
+    fun libjvm(): File = localJvm()
 
     /** Full command line: launcher <libjvm> <jvm flags...> --main <class> <args...> (see native/remc_launcher.c). */
     fun command(
-        extraJvmFlags: List<String>, mainClass: String, args: List<String> = emptyList(), jvm: File = libjvm(),
+        extraJvmFlags: List<String>, mainClass: String, args: List<String> = emptyList(),
     ): List<String> =
-        listOf(launcher().absolutePath, jvm.absolutePath) + baseJvmFlags() + extraJvmFlags +
+        listOf(launcher().absolutePath, libjvm().absolutePath) + baseJvmFlags() + extraJvmFlags +
             listOf("--main", mainClass) + args
 
     companion object {

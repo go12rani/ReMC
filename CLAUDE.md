@@ -20,7 +20,8 @@ nativeLibraryDir 은 **평평**하고 파일명이 `lib*.so` 여야만 설치 �
 3. **자체 네이티브 런처** `libremc_launcher.so`(`app/src/main/native/remc_launcher.c`, `scripts/build-launcher.sh` 가 NDK clang 으로 빌드)를 자식 프로세스로 실행:
    `launcher <libjvm.so> <-D/-X 옵션...> --main <Class> [args]` → dlopen(libjvm) + `JNI_CreateJavaVM` + main(). 16MB 스택 스레드에서 실행, stdin/stdout 은 그대로 파이프.
    - 서버는 `-Djava.class.path=paper.jar` + jar manifest 의 Main-Class(Paperclip)로 실행 (`ServerManager`).
-   - **realpath 인터포저**(검증된 필요성): HotSpot 은 `-Djava.home` 을 무시하고 `realpath(libjvm.so)` 에서 java.home 을 유도한 뒤 `<home>/lib/modules` 를 요구한다(`os::init_system_properties_values`). 런처가 `--export-dynamic` 으로 `realpath()` 를 정의해 `*/libjvm.so` 요청에만 `$REMC_JAVA_HOME/lib/server/libjvm.so` 를 반환(링크 트리 안). 그 외는 libc 로 위임.
+   - **libjvm 복사 (실기기에서 검증된 필수 단계)**: HotSpot 은 `-Djava.home` 과 무관하게 libjvm.so 의 위치(dladdr, 이 빌드는 realpath 도 안 거침)에서 java.home 을 유도하고 `<home>/lib/modules` 를 요구한다(`os::init_system_properties_values`). nativeLibraryDir 에서 로드하면 `Failed setting boot class path`. → `JreManager.prepare()` 가 libjvm.so 를 `filesDir/jre/lib/server/libjvm.so` 로 **실제 복사**(읽기 전용, ~20MB)하고 런처는 그걸 dlopen. 앱 데이터에서의 dlopen(mmap exec)은 targetSdk 34 에서도 허용됨(금지는 execve 만). 런처 실행 파일 자체는 여전히 nativeLibraryDir 에서 exec.
+   - realpath 인터포저는 시도했으나 무효로 판명(libjvm 경로에 대해 realpath 호출이 없음) → 제거.
 4. 실패 시 리포트(JavaProbe): P1(Probe 클래스 실행) → 실패하면 P2(-Xint, -Xlog 상세 + hs_err 덤프).
 
 ### Plan A 폐기 이유 (검증됨)
@@ -32,7 +33,9 @@ Termux JDK 21 의 `libjli.so` 에는 `JAVA_HOME` 처리가 없고 `/proc/self/ex
 
 ## JRE sourcing (현재: Termux openjdk-21, 풀 JDK)
 - `scripts/fetch-termux-jre.sh`: packages.termux.dev 에서 openjdk-21 + libandroid-shmem + libandroid-spawn + ca-certificates-java 를 받아 SHA-256 검증 후 조립 → `pack-jre.sh`.
-  - 보정: ① dangling `cacerts` 심볼릭 링크를 실제 파일로 교체 ② `libjli.so` DT_NEEDED `libz.so.1`→`libz.so`(동일 길이 패치, 시스템 libz 사용) ③ `libc++_shared.so` 는 NDK 에서(build-launcher.sh).
+  - 보정: ① dangling `cacerts` 심볼릭 링크를 실제 파일로 교체 ② 모든 ELF 의 DT_NEEDED `libz.so.1`→`libz.so`(동일 길이 패치, 시스템 libz 사용; 현재 libjli·libzip) ③ `libc++_shared.so` 는 NDK 에서(build-launcher.sh).
+  - 해결 안 한 의존성(헤드리스 서버엔 불필요, 로드 시에만 실패): libinstrument·libjdwp→libiconv, libjsound→libasound, libjavajpeg→libjpeg.so.8, liblcms→liblcms2. **주의**: ICC 프로필이 든 PNG 를 ImageIO 로 읽으면 lcms 가 필요할 수 있음(server-icon.png) — 문제 생기면 Termux littlecms 번들.
+  - Android 엔 /etc/localtime 이 없어 JVM 이 GMT 로 잡음 → `-Duser.timezone=<Android 기본 TZ>` 전달.
   - 풀 JDK(modules 136MB, APK 65MB). TODO: Termux `jmods/` 로 호스트 jlink 크로스 링크해 축소.
 - 라이선스: OpenJDK(GPLv2+Classpath Exception) 재배포 → 고지/소스 제공 필요. F-Droid 는 재현 가능한 빌드 요구 → 이 스크립트가 출처 기록. 앱 라이선스는 미정.
 - Pojav 아티팩트(`jre21-pojav`)는 GitHub 로그인 필요 → 사용 안 함.
@@ -48,7 +51,7 @@ Termux JDK 21 의 `libjli.so` 에는 `JAVA_HOME` 처리가 없고 `/proc/self/ex
 
 ## 작업 순서 / 상태
 1. [x] 프로젝트 생성 + 빌드 확인 (AGP 8.11.1, Kotlin 2.1.21, Gradle 8.14.3, compileSdk 35)
-2. [~] **JVM PoC** — 실기기(Galaxy S25 FE급, Android 17/API 37)에서 ✅ 런처 exec, ✅ libjvm dlopen, ✅ VM 초기화 진입. ❌ `Failed setting boot class path` → realpath 인터포저로 수정(재검증 대기)
+2. [~] **JVM PoC** — 실기기(SM-S731N, Android 17/API 37): ✅ 런처 exec ✅ libjvm 복사본 dlopen ✅ JVM 부팅 ✅ Probe 의 java.version/java.home/SHA-256 출력. ❌ libzip→libz.so.1 → 패치 후 재검증 대기
 3. [~] 포그라운드 서비스(`ServerService`, specialUse, wake+wifi lock), `ServerManager`(자식 프로세스, graceful stop), 콘솔 링버퍼 + 브릿지 `console(since)` 폴링 — **빌드만 검증, 실기기 미검증**
 4. [~] `PaperDownloader`(Fill v3 API, SHA-256 검증) + EULA(브릿지 `acceptEula()` 후에만 eula.txt 작성) — **Fill API 응답 형태는 문서 기억 기반, 실제 호출 미검증** (실패 시 콘솔에 오류 표시)
 5. [x] ~~shadcn 대시보드~~ → 네이티브 `DashboardActivity` 로 대체 (설정 화면은 Step 7 과 함께)

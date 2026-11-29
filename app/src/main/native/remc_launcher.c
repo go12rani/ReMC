@@ -8,7 +8,6 @@
  *
  * usage: libremc_launcher.so <path/to/libjvm.so> [-Dx=y|-Xmx..|...]  --main <pkg.Class> [app args...]
  */
-#define _GNU_SOURCE
 #include <dlfcn.h>
 #include <jni.h>
 #include <pthread.h>
@@ -20,33 +19,9 @@
 
 typedef jint (*CreateVM)(JavaVM **, void **, void *);
 
-/*
- * HotSpot derives its java.home from realpath(<path of libjvm.so>) (os::init_system_properties_values), IGNORING
- * -Djava.home, then requires <home>/lib/modules. libjvm.so lives in the flat nativeLibraryDir, so that guess lands
- * in /data/app/... where no lib/modules exists -> "Failed setting boot class path".
- * Fix: this executable is linked with --export-dynamic and defines realpath(), which the dynamic linker resolves
- * for libjvm's PLT before libc. For "*libjvm.so" we answer $REMC_JAVA_HOME/lib/server/libjvm.so (a path inside the
- * symlink tree built by JreManager, where lib/modules exists); every other path goes to the real libc function.
- */
+/* REMC_DEBUG=1 -> diagnostics to stderr. REMC_JAVA_HOME is only used there. */
 static const char *remc_home;
-static int dbg;   /* REMC_DEBUG=1 -> trace to stderr */
-char *realpath(const char *path, char *resolved) {
-    static char *(*real)(const char *, char *);
-    if (dbg) fprintf(stderr, "remc: realpath(\"%s\") called\n", path ? path : "(null)");
-    if (remc_home && path) {
-        size_t n = strlen(path);
-        if (n >= 10 && strcmp(path + n - 10, "/libjvm.so") == 0) {
-            char tmp[4096];
-            snprintf(tmp, sizeof tmp, "%s/lib/server/libjvm.so", remc_home);
-            if (dbg) fprintf(stderr, "remc: realpath -> intercepted, answering %s\n", tmp);
-            if (!resolved) return strdup(tmp);
-            strcpy(resolved, tmp);   /* caller guarantees PATH_MAX */
-            return resolved;
-        }
-    }
-    if (!real) real = (char *(*)(const char *, char *))dlsym(RTLD_NEXT, "realpath");
-    return real(path, resolved);
-}
+static int dbg;
 
 static struct {
     const char *libjvm;

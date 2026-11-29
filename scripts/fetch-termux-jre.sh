@@ -28,12 +28,18 @@ cp "$work/pkg-libandroid-spawn/$pfx/lib/libandroid-spawn.so" "$work/jre/lib/"
 # cacerts is a dangling Termux symlink -> replace with the real file
 rm -f "$work/jre/lib/security/cacerts"
 cp "$work/pkg-ca-certificates-java/$pfx/etc/tls/certs/java/cacerts" "$work/jre/lib/security/cacerts"
-# libjli needs libz.so.1, which can't be shipped under that name (installer only extracts lib*.so) and Android's
-# system libz.so is available to apps: rewrite the DT_NEEDED string in place (same length, NUL padded).
-python3 -I - "$work/jre/lib/libjli.so" <<'PY'
-import sys
-p = sys.argv[1]; b = open(p, 'rb').read()
-assert b.count(b'libz.so.1\0') == 1, "unexpected libjli layout"
-open(p, 'wb').write(b.replace(b'libz.so.1\0', b'libz.so\0\0\0'))
+# Several libs (libjli, libzip, ...) need libz.so.1, which can't be shipped under that name (installer only extracts
+# lib*.so) — and Android's public system libz.so is the same zlib ABI. Rewrite that DT_NEEDED string in place
+# (same length, NUL padded) in every ELF of the JRE.
+python3 -I - "$work/jre" <<'PY'
+import os, sys
+for d, _, fs in os.walk(sys.argv[1]):
+    for f in fs:
+        p = os.path.join(d, f)
+        if os.path.islink(p): continue
+        b = open(p, 'rb').read()
+        if b[:4] == b'\x7fELF' and b'libz.so.1\0' in b:
+            open(p, 'wb').write(b.replace(b'libz.so.1\0', b'libz.so\0\0\0'))
+            print('patched libz.so.1 ->', os.path.relpath(p, sys.argv[1]))
 PY
 "$root/scripts/pack-jre.sh" "$work/jre"
