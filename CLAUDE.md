@@ -1,4 +1,4 @@
-# CLAUDE.md — remc
+# CLAUDE.md — ReMC
 
 안 쓰는 안드로이드 폰(aarch64, Android 10+)을 마인크래프트 **자바판** 서버로 만드는 앱. 베드락은 범위 밖.
 목표: 설치 → 버튼 한 번 → 부팅 → 접속 주소 표시.
@@ -20,6 +20,7 @@ nativeLibraryDir 은 **평평**하고 파일명이 `lib*.so` 여야만 설치 �
 3. **자체 네이티브 런처** `libremc_launcher.so`(`app/src/main/native/remc_launcher.c`, `scripts/build-launcher.sh` 가 NDK clang 으로 빌드)를 자식 프로세스로 실행:
    `launcher <libjvm.so> <-D/-X 옵션...> --main <Class> [args]` → dlopen(libjvm) + `JNI_CreateJavaVM` + main(). 16MB 스택 스레드에서 실행, stdin/stdout 은 그대로 파이프.
    - 서버는 `-Djava.class.path=paper.jar` + jar manifest 의 Main-Class(Paperclip)로 실행 (`ServerManager`).
+   - **realpath 인터포저**(검증된 필요성): HotSpot 은 `-Djava.home` 을 무시하고 `realpath(libjvm.so)` 에서 java.home 을 유도한 뒤 `<home>/lib/modules` 를 요구한다(`os::init_system_properties_values`). 런처가 `--export-dynamic` 으로 `realpath()` 를 정의해 `*/libjvm.so` 요청에만 `$REMC_JAVA_HOME/lib/server/libjvm.so` 를 반환(링크 트리 안). 그 외는 libc 로 위임.
 4. 실패 시 리포트(JavaProbe): P1(Probe 클래스 실행) → 실패하면 P2(-Xint, -Xlog 상세 + hs_err 덤프).
 
 ### Plan A 폐기 이유 (검증됨)
@@ -47,7 +48,7 @@ Termux JDK 21 의 `libjli.so` 에는 `JAVA_HOME` 처리가 없고 `/proc/self/ex
 
 ## 작업 순서 / 상태
 1. [x] 프로젝트 생성 + 빌드 확인 (AGP 8.11.1, Kotlin 2.1.21, Gradle 8.14.3, compileSdk 35)
-2. [~] **JVM PoC** — Termux JDK 21 + 자체 네이티브 런처로 APK 빌드 완료(65MB), **실기기 검증 대기**
+2. [~] **JVM PoC** — 실기기(Galaxy S25 FE급, Android 17/API 37)에서 ✅ 런처 exec, ✅ libjvm dlopen, ✅ VM 초기화 진입. ❌ `Failed setting boot class path` → realpath 인터포저로 수정(재검증 대기)
 3. [~] 포그라운드 서비스(`ServerService`, specialUse, wake+wifi lock), `ServerManager`(자식 프로세스, graceful stop), 콘솔 링버퍼 + 브릿지 `console(since)` 폴링 — **빌드만 검증, 실기기 미검증**
 4. [~] `PaperDownloader`(Fill v3 API, SHA-256 검증) + EULA(브릿지 `acceptEula()` 후에만 eula.txt 작성) — **Fill API 응답 형태는 문서 기억 기반, 실제 호출 미검증** (실패 시 콘솔에 오류 표시)
 5. [x] ~~shadcn 대시보드~~ → 네이티브 `DashboardActivity` 로 대체 (설정 화면은 Step 7 과 함께)

@@ -12,7 +12,7 @@ import java.net.URL
  */
 object PaperDownloader {
     private const val API = "https://fill.papermc.io/v3/projects/paper"
-    private const val UA = "remc/0.1 (https://github.com/go12rani/remc)"
+    private const val UA = "ReMC/0.1 (https://github.com/go12rani/ReMC)"
 
     private fun get(url: String): String {
         val c = URL(url).openConnection() as HttpURLConnection

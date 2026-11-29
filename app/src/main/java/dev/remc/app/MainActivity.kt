@@ -49,7 +49,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad * 2, pad, pad)
-            addView(TextView(this@MainActivity).apply { text = "remc — JRE PoC"; textSize = 20f })
+            addView(TextView(this@MainActivity).apply { text = "ReMC — JVM PoC"; textSize = 20f })
             addView(buttons)
             addView(Button(this@MainActivity).apply {
                 text = "서버 대시보드 열기"

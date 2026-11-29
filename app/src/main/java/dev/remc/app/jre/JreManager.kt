@@ -71,6 +71,7 @@ class JreManager(private val context: Context) {
     /** Environment for the launcher child process. libjvm's deps (libjava, libandroid-*, libc++_shared) live in nativeDir. */
     fun environment(): Map<String, String> = mapOf(
         "LD_LIBRARY_PATH" to nativeDir.absolutePath,
+        "REMC_JAVA_HOME" to jreHome.absolutePath,   // read by remc_launcher.c (realpath interposer)
         "HOME" to context.filesDir.absolutePath,
         "TMPDIR" to context.cacheDir.absolutePath,
     )

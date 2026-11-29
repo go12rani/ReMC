@@ -20,7 +20,7 @@ class ServerService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "remc 서버", NotificationManager.IMPORTANCE_LOW))
         val n = Notification.Builder(this, CH)
-            .setContentTitle("remc").setContentText("마인크래프트 서버 실행 환경 유지 중")
+            .setContentTitle("ReMC").setContentText("마인크래프트 서버 실행 환경 유지 중")
             .setSmallIcon(android.R.drawable.stat_sys_upload).setOngoing(true).build()
         startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
 
