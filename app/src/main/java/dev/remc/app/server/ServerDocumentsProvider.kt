@@ -14,7 +14,8 @@ import java.io.FileNotFoundException
 
 /**
  * Exposes filesDir/server (worlds, plugins, server.properties, logs) to the system file picker / Files app,
- * so users can browse, copy, edit and delete server files without root. Document ID = path relative to the root.
+ * so users can browse, copy, edit and delete server files without root. Document ID: "root" for the server dir, "root/<relative path>" below it
+ * (an EMPTY id is invalid: the Files app cannot build a document URI from it and shows "Can't load content").
  */
 class ServerDocumentsProvider : DocumentsProvider() {
     private val base: File by lazy { File(context!!.filesDir, "server").apply { mkdirs() }.canonicalFile }
@@ -25,7 +26,7 @@ class ServerDocumentsProvider : DocumentsProvider() {
         val c = MatrixCursor(projection ?: ROOT_COLS)
         c.newRow().apply {
             add(Root.COLUMN_ROOT_ID, ROOT_ID)
-            add(Root.COLUMN_DOCUMENT_ID, "")
+            add(Root.COLUMN_DOCUMENT_ID, ROOT_DOC)
             add(Root.COLUMN_TITLE, "ReMC 서버 파일")
             add(Root.COLUMN_SUMMARY, "월드, 플러그인, server.properties")
             add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD)
@@ -36,12 +37,13 @@ class ServerDocumentsProvider : DocumentsProvider() {
     }
 
     private fun resolve(id: String): File {
-        val f = File(base, id).canonicalFile
+        if (id != ROOT_DOC && !id.startsWith("$ROOT_DOC/")) throw FileNotFoundException(id)
+        val f = File(base, id.removePrefix(ROOT_DOC).removePrefix("/")).canonicalFile
         if (f != base && !f.path.startsWith(base.path + File.separator)) throw SecurityException("outside server dir")
         return f
     }
 
-    private fun idOf(f: File) = if (f == base) "" else f.relativeTo(base).path
+    private fun idOf(f: File) = if (f == base) ROOT_DOC else "$ROOT_DOC/" + f.relativeTo(base).path
 
     private fun mimeOf(f: File): String {
         if (f.isDirectory) return Document.MIME_TYPE_DIR
@@ -83,7 +85,7 @@ class ServerDocumentsProvider : DocumentsProvider() {
         var n = 1
         while (f.exists()) f = File(parent, "${f.nameWithoutExtension} (${n++})${if (f.extension.isEmpty()) "" else "." + f.extension}")
         if (mimeType == Document.MIME_TYPE_DIR) f.mkdirs() else f.createNewFile()
-        return idOf(resolve(idOf(f)))
+        return idOf(f.canonicalFile)
     }
 
     override fun deleteDocument(documentId: String) {
@@ -106,6 +108,7 @@ class ServerDocumentsProvider : DocumentsProvider() {
     companion object {
         const val AUTHORITY = "dev.remc.app.documents"
         const val ROOT_ID = "server"
+        private const val ROOT_DOC = "root"
         private val ROOT_COLS = arrayOf(Root.COLUMN_ROOT_ID, Root.COLUMN_DOCUMENT_ID, Root.COLUMN_TITLE, Root.COLUMN_SUMMARY,
             Root.COLUMN_FLAGS, Root.COLUMN_ICON, Root.COLUMN_MIME_TYPES)
         private val DOC_COLS = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_SIZE,
