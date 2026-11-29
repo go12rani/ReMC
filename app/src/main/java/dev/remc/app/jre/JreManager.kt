@@ -1,0 +1,98 @@
+package dev.remc.app.jre
+
+import android.content.Context
+import android.system.Os
+import java.io.File
+
+/**
+ * Bundled-JRE handling.
+ *
+ * Why this exists: Android 10+ forbids execve() of files in the app data dir, but allows executing
+ * files in `nativeLibraryDir` (extracted from jniLibs because of extractNativeLibs=true).
+ * nativeLibraryDir is FLAT and every file must be named `lib*.so`, while a JRE needs a tree
+ * (bin/java, lib/server/libjvm.so, lib/modules, conf/...).
+ *
+ * Solution: `scripts/pack-jre.sh` flattens the JRE into jniLibs (any file -> lib*.so) and writes
+ * `assets/jre-manifest.txt`. At runtime we rebuild the tree under filesDir/jre as SYMLINKS pointing
+ * into nativeLibraryDir. Execution/mmap-exec follows the symlink to the real (app_lib_file) inode.
+ *
+ * Manifest format (tab separated, one entry per line, '#' = comment):
+ *   F <relpath> <libname>      regular file stored as nativeLibraryDir/<libname>
+ *   L <relpath> <target>       symlink inside the JRE (target is relative, kept verbatim)
+ */
+class JreManager(private val context: Context) {
+
+    val nativeDir: File get() = File(context.applicationInfo.nativeLibraryDir)
+    val jreHome: File get() = File(context.filesDir, "jre")
+
+    private val manifestEntries: List<List<String>>? by lazy {
+        try {
+            context.assets.open(MANIFEST_ASSET).bufferedReader().useLines { lines ->
+                lines.filter { it.isNotBlank() && !it.startsWith("#") }
+                    .map { it.split('\t') }
+                    .toList()
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** True when scripts/pack-jre.sh output is part of this APK. */
+    fun isBundled(): Boolean = manifestEntries?.isNotEmpty() == true
+
+    /** Rebuilds the symlink tree if needed. Returns a human-readable summary line. */
+    fun prepare(): String {
+        val entries = manifestEntries ?: return "JRE가 APK에 포함되어 있지 않습니다 (scripts/pack-jre.sh 필요)"
+        // nativeLibraryDir contains a random suffix that changes on every (re)install, so key the marker on it.
+        val marker = File(jreHome, ".farm")
+        val stamp = nativeDir.absolutePath + "|" + entries.size
+        if (marker.exists() && marker.readText() == stamp) return "JRE 링크 트리 재사용 (${entries.size} 항목)"
+
+        jreHome.deleteRecursively()
+        jreHome.mkdirs()
+        var missing = 0
+        for (e in entries) {
+            val rel = e[1]
+            val dest = File(jreHome, rel)
+            dest.parentFile?.mkdirs()
+            when (e[0]) {
+                "F" -> {
+                    val real = File(nativeDir, e[2])
+                    if (!real.exists()) missing++
+                    Os.symlink(real.absolutePath, dest.absolutePath)
+                }
+                "L" -> Os.symlink(e[2], dest.absolutePath)
+            }
+        }
+        marker.writeText(stamp)
+        return "JRE 링크 트리 생성 완료 (${entries.size} 항목, nativeDir에 없는 파일 $missing 개)"
+    }
+
+    /** Environment for running the bundled launcher (see CLAUDE.md "JRE launch" for the reasoning). */
+    fun environment(debugLauncher: Boolean = false): Map<String, String> = buildMap {
+        // OpenJDK-mobile launcher patch: when argv[0] is not named "java" on Android, SetExecname()
+        // uses $JAVA_HOME/bin/java as its own location -> home detection resolves to our symlink tree.
+        put("JAVA_HOME", jreHome.absolutePath)
+        put("LD_LIBRARY_PATH", nativeDir.absolutePath)
+        put("HOME", context.filesDir.absolutePath)
+        put("TMPDIR", context.cacheDir.absolutePath)
+        if (debugLauncher) put("_JAVA_LAUNCHER_DEBUG", "1")
+    }
+
+    /** Flags that make the JVM independent of launcher home-detection and of a normal JRE layout. */
+    fun baseJvmFlags(): List<String> = listOf(
+        "-Djava.home=${jreHome.absolutePath}",
+        "-Dsun.boot.library.path=${nativeDir.absolutePath}",
+        "-Djava.library.path=${nativeDir.absolutePath}",
+        "-Djava.io.tmpdir=${context.cacheDir.absolutePath}",
+        "-Xshare:off",
+        "-XX:-UsePerfData",
+    )
+
+    fun launcher(): File = File(nativeDir, LAUNCHER_LIB)
+
+    companion object {
+        const val MANIFEST_ASSET = "jre-manifest.txt"
+        const val LAUNCHER_LIB = "libjava_exec.so"
+    }
+}
