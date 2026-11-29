@@ -1,6 +1,6 @@
-# remc
+# ReMC
 
-안 쓰는 안드로이드 폰으로 마인크래프트 **자바판** 서버를 열어주는 오픈소스 앱. (개발 중 — 현재 Step 2: JRE PoC)
+안 쓰는 안드로이드 폰으로 **Minecraft: Java Edition** 서버를 열어주는 오픈소스 앱. (개발 중 — 현재 Step 2: JRE PoC)
 
 설계/함정/진행 상황은 [CLAUDE.md](CLAUDE.md) 참고.
 
