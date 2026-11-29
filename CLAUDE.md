@@ -12,26 +12,29 @@
 - 배포: GitHub APK 우선, F-Droid 목표 (→ 번들 바이너리의 출처/재현성/라이선스를 명시해야 함).
 - minSdk 29, targetSdk 34, arm64-v8a only. 패키지 `dev.remc.app`.
 
-## JRE 실행 방식 (Step 2에서 구현)
+## JRE 실행 방식 (Step 2 — Plan B 채택, 실기기 검증 대기)
 nativeLibraryDir 은 **평평**하고 파일명이 `lib*.so` 여야만 설치 시 추출된다. JRE 는 트리가 필요하다.
 1. `scripts/pack-jre.sh` 가 JRE 를 평탄화해 `jniLibs/arm64-v8a/` 에 넣고 `assets/jre-manifest.txt`(원래 경로 → lib 이름)를 생성.
-   - `bin/java`→`libjava_exec.so`, `lib/modules`→`libmodules.so`, 고유한 `*.so`는 이름 유지(DT_NEEDED soname 때문에 필수), 나머지 데이터는 `libjrefileN.so`.
-2. 런타임에 `JreManager.prepare()` 가 `filesDir/jre/` 아래 **심볼릭 링크 트리**를 재구성 (nativeLibraryDir 경로는 재설치마다 바뀌므로 마커로 재생성).
-3. `libjava_exec.so` 를 `JAVA_HOME=filesDir/jre`, `LD_LIBRARY_PATH=nativeLibraryDir` 로 실행.
-   - 근거: OpenJDK-mobile 계열 패치(Pojav jdk8u_android.diff 에서 확인)는 `SetExecname()` 이 Android 에서 argv[0] 이름이 `java` 가 아니면 `$JAVA_HOME/bin/java` 를 자기 위치로 간주한다. 그래서 `libjava_exec.so` 라는 이름이 오히려 필요함. **JDK 17/21 빌드에서도 유지되는지는 미검증** — PoC 가 확인한다.
-   - 추가 보험 플래그: `-Djava.home`, `-Dsun.boot.library.path`, `-Djava.library.path`, `-Xshare:off`, `-XX:-UsePerfData`.
-4. 실패 시 로그: `_JAVA_LAUNCHER_DEBUG=1` 트레이스 포함 리포트(JavaProbe)가 앱에 표시됨.
+   - `lib/modules`→`libmodules.so`, 고유한 `*.so`는 이름 유지(DT_NEEDED soname 때문에 필수), 나머지 데이터는 `libjrefileN.so`.
+2. 런타임에 `JreManager.prepare()` 가 `filesDir/jre/` 아래 **심볼릭 링크 트리**를 재구성 (java.home 으로 사용; nativeLibraryDir 경로는 재설치마다 바뀌므로 마커로 재생성).
+3. **자체 네이티브 런처** `libremc_launcher.so`(`app/src/main/native/remc_launcher.c`, `scripts/build-launcher.sh` 가 NDK clang 으로 빌드)를 자식 프로세스로 실행:
+   `launcher <libjvm.so> <-D/-X 옵션...> --main <Class> [args]` → dlopen(libjvm) + `JNI_CreateJavaVM` + main(). 16MB 스택 스레드에서 실행, stdin/stdout 은 그대로 파이프.
+   - 서버는 `-Djava.class.path=paper.jar` + jar manifest 의 Main-Class(Paperclip)로 실행 (`ServerManager`).
+4. 실패 시 리포트(JavaProbe): P1(Probe 클래스 실행) → 실패하면 P2(-Xint, -Xlog 상세 + hs_err 덤프).
 
-### 대안 (PoC 실패 시 순서대로)
-- **Plan B — 자체 네이티브 런처(자식 프로세스 유지)**: NDK 로 작은 C 실행파일(`libremc_launcher.so`)을 만들어 `dlopen(libjvm.so)` + `JNI_CreateJavaVM` 으로 `-Djava.home` 등을 직접 지정하고 `main` 호출. JLI 의 home 탐지에 의존하지 않음. 여전히 별도 프로세스라 stdin/stdout 파이프·kill 관리가 쉬움. Paper `-jar` 의미(Main-Class/클래스패스)는 런처가 직접 처리해야 함.
-- **Plan B′ — JNI 인프로세스**: Pojav 방식(`dlopen(libjli)`→`JLI_Launch`). `android:process=":server"` 서비스에서만 JVM 을 띄우고, 재시작 = 프로세스 kill 후 서비스 재기동 (JVM 은 프로세스당 1회만 생성 가능). 크래시가 앱 전체를 죽이지 않게 분리 필수.
-- **Plan C — targetSdk 28 (Termux 방식)**: exec 금지는 targetSdk 29+ 에만 적용. targetSdk ≤28 이면 앱 데이터에서 직접 exec 가능. 단 Play 배포 불가(GitHub/F-Droid 는 가능), 최신 Android 에서 경고 표시, 정책 리스크 → 최후 수단.
+### Plan A 폐기 이유 (검증됨)
+Termux JDK 21 의 `libjli.so` 에는 `JAVA_HOME` 처리가 없고 `/proc/self/exe` 로만 home 을 찾는다(strings 확인). Pojav jdk8u 패치의 `SetExecname` Android 분기가 이 빌드에는 없음 → 스톡 런처+JAVA_HOME 트릭 불가. 그래서 libjli 를 우회하는 Plan B.
 
-## JRE sourcing (미해결 — 사용자 결정 필요)
-- 필요: **JDK 21 aarch64 Android(bionic) 런타임** (Paper 1.20.5+ 는 Java 21, 이전은 17). jlink 로 줄인 런타임 권장 (java.base, java.logging, java.management, java.naming, java.sql, java.xml, jdk.unsupported, jdk.zipfs, jdk.crypto.ec 등; APK 크기 ↓).
-- Pojav 의 JRE 바이너리는 저장소에 없고 `PojavLauncherTeam/android-openjdk-build-multiarch` 의 GitHub Actions 아티팩트(`jre17-pojav`, `jre21-pojav`, branch `buildjre17-21`)로만 존재 → 다운로드에 GitHub 로그인 필요. Pojav 쪽 JRE 는 LGPL 계열이라 라이선스/재배포 조건 확인 필요.
-- 대안: Termux `openjdk-21` 패키지(.deb, aarch64) — Termux prefix 경로 가정 가능성 있음(미검증). 직접 빌드: `android-openjdk-build-multiarch` 스크립트(JDK21 은 `openjdk-multiarch-jdk21u`).
-- 어느 쪽이든 `scripts/pack-jre.sh <dir|tar|zip>` 로 번들.
+### 남은 대안
+- **Plan B′ — JNI 인프로세스**: `android:process=":server"` 서비스에서 같은 JNI_CreateJavaVM 을 앱 프로세스 안에서 호출. 재시작 = 프로세스 kill.
+- **Plan C — targetSdk 28 (Termux 방식)**: exec 금지는 targetSdk 29+ 에만 적용. Play 불가, 정책 리스크 → 최후 수단.
+
+## JRE sourcing (현재: Termux openjdk-21, 풀 JDK)
+- `scripts/fetch-termux-jre.sh`: packages.termux.dev 에서 openjdk-21 + libandroid-shmem + libandroid-spawn + ca-certificates-java 를 받아 SHA-256 검증 후 조립 → `pack-jre.sh`.
+  - 보정: ① dangling `cacerts` 심볼릭 링크를 실제 파일로 교체 ② `libjli.so` DT_NEEDED `libz.so.1`→`libz.so`(동일 길이 패치, 시스템 libz 사용) ③ `libc++_shared.so` 는 NDK 에서(build-launcher.sh).
+  - 풀 JDK(modules 136MB, APK 65MB). TODO: Termux `jmods/` 로 호스트 jlink 크로스 링크해 축소.
+- 라이선스: OpenJDK(GPLv2+Classpath Exception) 재배포 → 고지/소스 제공 필요. F-Droid 는 재현 가능한 빌드 요구 → 이 스크립트가 출처 기록. 앱 라이선스는 미정.
+- Pojav 아티팩트(`jre21-pojav`)는 GitHub 로그인 필요 → 사용 안 함.
 
 ## 알려진 함정
 - `android:extractNativeLibs="true"` + `packaging.jniLibs.useLegacyPackaging = true` + `keepDebugSymbols += "**/*.so"` (AGP 가 데이터 파일/JRE 를 strip 하지 않게). ✅ 적용·APK 로 검증됨.
@@ -44,7 +47,7 @@ nativeLibraryDir 은 **평평**하고 파일명이 `lib*.so` 여야만 설치 �
 
 ## 작업 순서 / 상태
 1. [x] 프로젝트 생성 + 빌드 확인 (AGP 8.11.1, Kotlin 2.1.21, Gradle 8.14.3, compileSdk 35)
-2. [~] **JRE PoC** — 코드/패키징 스크립트 완료, **실기기 검증 대기** (JRE 바이너리 필요)
+2. [~] **JVM PoC** — Termux JDK 21 + 자체 네이티브 런처로 APK 빌드 완료(65MB), **실기기 검증 대기**
 3. [~] 포그라운드 서비스(`ServerService`, specialUse, wake+wifi lock), `ServerManager`(자식 프로세스, graceful stop), 콘솔 링버퍼 + `/api/console?since=` 폴링 — **빌드만 검증, 실기기 미검증**
 4. [~] `PaperDownloader`(Fill v3 API, SHA-256 검증) + EULA(`POST /api/eula` 후에만 eula.txt 작성) — **Fill API 응답 형태는 문서 기억 기반, 실제 호출 미검증** (실패 시 콘솔에 오류 표시)
 5. [ ] shadcn 대시보드 (React+Vite → assets 로 빌드, NanoHTTPD 서빙)
@@ -54,7 +57,8 @@ nativeLibraryDir 은 **평평**하고 파일명이 `lib*.so` 여야만 설치 �
 ## 개발 환경 메모
 - Android SDK: `/opt/android-sdk` (platforms;android-35, build-tools;35.0.0). `local.properties` 의 `sdk.dir` 로 지정(커밋 금지).
 - 이 클라우드 샌드박스는 네트워크 허용 목록이 있어 `dl.google.com`, GitHub 릴리스/아티팩트 접근이 별도 설정 필요. 폰이 없어 **실행 검증은 사용자 폰에서만** 가능.
-- 빌드: `gradle :app:assembleDebug` (또는 `./gradlew`).
+- 전체 빌드: `./scripts/build-launcher.sh && ./scripts/fetch-termux-jre.sh && ./tools/build-probe.sh && gradle :app:assembleDebug` (NDK: `sdkmanager "ndk;27.0.12077973"`).
+- 샌드박스는 aarch64/bionic 실행 불가 → 런처/JVM 은 컴파일·패키징만 검증됨.
 
 ## 빈 곳 / TODO
 - 라이선스 미정 (JRE·playit 번들 재배포 조건과 함께 결정).
