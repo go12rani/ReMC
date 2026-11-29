@@ -10,9 +10,8 @@ import android.net.wifi.WifiManager
 import android.os.IBinder
 import android.os.PowerManager
 
-/** Foreground service: keeps the process alive, holds CPU + Wi-Fi locks, runs the HTTP API. */
+/** Foreground service: keeps the process alive and holds CPU + Wi-Fi locks while the server runs. */
 class ServerService : Service() {
-    private var http: HttpApi? = null
     private var wake: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
 
@@ -21,7 +20,7 @@ class ServerService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "remc 서버", NotificationManager.IMPORTANCE_LOW))
         val n = Notification.Builder(this, CH)
-            .setContentTitle("remc").setContentText("서버 대시보드: 포트 8080")
+            .setContentTitle("remc").setContentText("마인크래프트 서버 실행 환경 유지 중")
             .setSmallIcon(android.R.drawable.stat_sys_upload).setOngoing(true).build()
         startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
 
@@ -30,8 +29,6 @@ class ServerService : Service() {
         @Suppress("DEPRECATION")
         wifi = (applicationContext.getSystemService(WIFI_SERVICE) as WifiManager)
             .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "remc:wifi").apply { acquire() }
-
-        http = HttpApi(this, ServerManager.get(this)).also { it.start() }
     }
 
     override fun onStartCommand(i: Intent?, f: Int, id: Int) = START_STICKY
@@ -39,7 +36,7 @@ class ServerService : Service() {
 
     override fun onDestroy() {
         ServerManager.get(this).stop()
-        http?.stop(); wake?.release(); wifi?.release()
+        wake?.release(); wifi?.release()
         super.onDestroy()
     }
 

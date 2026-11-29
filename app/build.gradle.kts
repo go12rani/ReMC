@@ -39,5 +39,5 @@ android {
 }
 
 dependencies {
-    implementation("org.nanohttpd:nanohttpd:2.3.1")
+    // No third-party deps: UI is a WebView over bundled assets talking to ServerManager via a JS bridge.
 }

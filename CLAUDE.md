@@ -5,7 +5,7 @@
 
 ## 설계 결정
 - **얇은 Kotlin 셸**: 포그라운드 서비스, wake lock, 서버 프로세스 관리만. UI는 웹.
-- 앱 안 로컬 HTTP 서버(NanoHTTPD 또는 Ktor, 8080)가 React+Vite+shadcn/ui 대시보드를 서빙. WebView로 표시 + 같은 Wi-Fi PC 브라우저에서도 접속.
+- **(변경됨, 사용자 결정)** 로컬 HTTP 서버·WebView·React/shadcn 전부 제거. UI 는 순수 네이티브 Views(`DashboardActivity`)가 `ServerManager` 를 직접 호출. 대가: 같은 Wi-Fi PC 브라우저 접속 불가. 장점: 의존성 0, APK 작음, LAN 노출/인증 문제 없음. 웹 대시보드가 필요해지면 `ServerManager` 위에 얹으면 됨(HttpApi 는 git 이력에 있음).
 - **자바 실행**: aarch64 JRE를 `jniLibs`에 넣고 `nativeLibraryDir`에서 실행 (Android 10+ 앱 데이터 폴더 exec 금지 우회).
 - 서버는 Paper 기본. 폰 RAM으로 `-Xmx`/`view-distance` 자동 결정.
 - 외부 접속: playit.gg 에이전트를 같은 방식으로 번들.
@@ -48,9 +48,9 @@ Termux JDK 21 의 `libjli.so` 에는 `JAVA_HOME` 처리가 없고 `/proc/self/ex
 ## 작업 순서 / 상태
 1. [x] 프로젝트 생성 + 빌드 확인 (AGP 8.11.1, Kotlin 2.1.21, Gradle 8.14.3, compileSdk 35)
 2. [~] **JVM PoC** — Termux JDK 21 + 자체 네이티브 런처로 APK 빌드 완료(65MB), **실기기 검증 대기**
-3. [~] 포그라운드 서비스(`ServerService`, specialUse, wake+wifi lock), `ServerManager`(자식 프로세스, graceful stop), 콘솔 링버퍼 + `/api/console?since=` 폴링 — **빌드만 검증, 실기기 미검증**
-4. [~] `PaperDownloader`(Fill v3 API, SHA-256 검증) + EULA(`POST /api/eula` 후에만 eula.txt 작성) — **Fill API 응답 형태는 문서 기억 기반, 실제 호출 미검증** (실패 시 콘솔에 오류 표시)
-5. [ ] shadcn 대시보드 (React+Vite → assets 로 빌드, NanoHTTPD 서빙)
+3. [~] 포그라운드 서비스(`ServerService`, specialUse, wake+wifi lock), `ServerManager`(자식 프로세스, graceful stop), 콘솔 링버퍼 + 브릿지 `console(since)` 폴링 — **빌드만 검증, 실기기 미검증**
+4. [~] `PaperDownloader`(Fill v3 API, SHA-256 검증) + EULA(브릿지 `acceptEula()` 후에만 eula.txt 작성) — **Fill API 응답 형태는 문서 기억 기반, 실제 호출 미검증** (실패 시 콘솔에 오류 표시)
+5. [x] ~~shadcn 대시보드~~ → 네이티브 `DashboardActivity` 로 대체 (설정 화면은 Step 7 과 함께)
 6. [ ] playit 터널 연동
 7. [ ] RAM 자동 튜닝 + 첫 실행 안내 (배터리 최적화, 발열 경고)
 
@@ -66,6 +66,5 @@ Termux JDK 21 의 `libjli.so` 에는 `JAVA_HOME` 처리가 없고 `/proc/self/ex
 
 ## 구조 메모 (Step 3-4)
 - `server/ServerManager` 가 서버 프로세스 유일 소유자. 실행 명령은 `JreManager` 에서만 조립 → 런처 방식(A/B/C)이 바뀌어도 이 계층은 불변.
-- HTTP API(`HttpApi`, NanoHTTPD 8080, 전 인터페이스 바인딩): `/api/status|start|stop|eula|command|console`. 임시 대시보드는 `assets/web/index.html` (Step 5 에서 React 빌드 산출물로 교체).
+- 대시보드: `DashboardActivity`(네이티브, 1초 폴링) — 시작/정지, EULA 동의, 실시간 콘솔, 명령 입력.
 - 서버 데이터: `filesDir/server`. 메모리는 임시 휴리스틱(RAM 40%, 768~3072MB) — Step 7 에서 교체.
-- 보안 TODO: HTTP API 가 LAN 에 무인증 노출됨 → Step 5 에서 토큰/PIN 필요.
