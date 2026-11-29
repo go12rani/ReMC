@@ -13,7 +13,9 @@
 #include <jni.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <errno.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <string.h>
 
 typedef jint (*CreateVM)(JavaVM **, void **, void *);
@@ -27,13 +29,16 @@ typedef jint (*CreateVM)(JavaVM **, void **, void *);
  * symlink tree built by JreManager, where lib/modules exists); every other path goes to the real libc function.
  */
 static const char *remc_home;
+static int dbg;   /* REMC_DEBUG=1 -> trace to stderr */
 char *realpath(const char *path, char *resolved) {
     static char *(*real)(const char *, char *);
+    if (dbg) fprintf(stderr, "remc: realpath(\"%s\") called\n", path ? path : "(null)");
     if (remc_home && path) {
         size_t n = strlen(path);
         if (n >= 10 && strcmp(path + n - 10, "/libjvm.so") == 0) {
             char tmp[4096];
             snprintf(tmp, sizeof tmp, "%s/lib/server/libjvm.so", remc_home);
+            if (dbg) fprintf(stderr, "remc: realpath -> intercepted, answering %s\n", tmp);
             if (!resolved) return strdup(tmp);
             strcpy(resolved, tmp);   /* caller guarantees PATH_MAX */
             return resolved;
@@ -60,6 +65,16 @@ static void *run(void *unused) {
     CreateVM create = (CreateVM)dlsym(h, "JNI_CreateJavaVM");
     if (!create) { fprintf(stderr, "remc_launcher: JNI_CreateJavaVM not found: %s\n", dlerror()); g.rc = 11; return NULL; }
 
+    if (dbg) {
+        char p[4096]; struct stat st;
+        snprintf(p, sizeof p, "%s/lib/modules", remc_home ? remc_home : "(unset)");
+        int r = stat(p, &st);
+        fprintf(stderr, "remc: stat(%s) = %d (errno %d: %s)\n", p, r, r ? errno : 0, r ? strerror(errno) : "ok");
+        r = stat(g.libjvm, &st);
+        fprintf(stderr, "remc: stat(%s) = %d, loaded libjvm handle=%p\n", g.libjvm, r, h);
+        Dl_info di;
+        if (dladdr(create, &di)) fprintf(stderr, "remc: dladdr(JNI_CreateJavaVM) dli_fname=%s\n", di.dli_fname ? di.dli_fname : "(null)");
+    }
     JavaVMOption *vo = calloc(g.nopts ? g.nopts : 1, sizeof(JavaVMOption));
     for (int i = 0; i < g.nopts; i++) vo[i].optionString = g.opts[i];
     JavaVMInitArgs va = { .version = 0x00010008 /* JNI_VERSION_1_8; missing from Android jni.h */, .nOptions = g.nopts, .options = vo, .ignoreUnrecognized = JNI_FALSE };
@@ -96,6 +111,7 @@ int main(int argc, char **argv) {
     if (argc < 4) { fprintf(stderr, "usage: %s <libjvm.so> [jvm opts] --main <class> [args]\n", argv[0]); return 2; }
     g.libjvm = argv[1];
     remc_home = getenv("REMC_JAVA_HOME");
+    dbg = getenv("REMC_DEBUG") != NULL;
     int i = 2;
     g.opts = &argv[2];
     while (i < argc && strcmp(argv[i], "--main") != 0) i++;

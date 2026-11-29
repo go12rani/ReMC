@@ -17,7 +17,7 @@ class JavaProbe(private val context: Context, private val jre: JreManager) {
         val sb = StringBuilder()
         fun out(s: String = "") { sb.appendLine(s); log(sb.toString()) }
 
-        out("== remc JRE PoC ==")
+        out("== ReMC JVM PoC ==")
         out("device : ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         out("android: ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}")
         out("abis   : ${Build.SUPPORTED_ABIS.joinToString()}")
@@ -50,15 +50,24 @@ class JavaProbe(private val context: Context, private val jre: JreManager) {
         val hsErr = File(context.cacheDir, "hs_err_probe.log").apply { delete() }
         val errFlag = "-XX:ErrorFile=${hsErr.absolutePath}"
 
+        var ok = false
         val a1 = attempt("P1 native launcher -> Probe", jre.command(listOf(cp, errFlag, "-Xmx256M"), "Probe"), jre.environment(), ::out)
+        ok = a1
         if (a1) {
             attempt("P1b HTTPS check (needs internet)", jre.command(listOf(cp, "-Xmx256M"), "Probe", listOf("tls")), jre.environment(), ::out)
         } else {
-            attempt("P2 verbose (-Xint, -Xlog)", jre.command(listOf(cp, errFlag, "-Xint", "-Xlog:all=info:stdout", "-Xmx256M"), "Probe"), jre.environment(), ::out)
+            val dbgEnv = jre.environment() + ("REMC_DEBUG" to "1")
+            attempt("P2 debug trace (realpath/stat diagnostics)", jre.command(listOf(cp, errFlag, "-Xmx256M"), "Probe"), dbgEnv, ::out)
+            // P3: libjvm copied into the JRE tree (JDK derives java.home from the real path of libjvm.so)
+            val copy = runCatching { jre.localJvmCopy() }
+            out("-- P3 prep: libjvm copy -> ${copy.getOrNull()} ${copy.exceptionOrNull() ?: ""}")
+            if (copy.isSuccess) {
+                ok = attempt("P3 libjvm copied into data dir", jre.command(listOf(cp, errFlag, "-Xmx256M"), "Probe", jvm = copy.getOrThrow()), dbgEnv, ::out)
+            }
             if (hsErr.exists()) { out("-- hs_err (first 60 lines) --"); hsErr.readLines().take(60).forEach { out("  $it") } }
         }
         out()
-        out(if (a1) "RESULT: OK — JVM 부팅 및 Probe 실행 성공" else "RESULT: FAIL — 위 로그를 그대로 복사해서 가져오세요")
+        out(if (ok) "RESULT: OK${if (a1) "" else " (P3 방식만 성공)"} — JVM 부팅 및 Probe 실행 성공" else "RESULT: FAIL — 위 로그를 그대로 복사해서 가져오세요")
         return sb.toString()
     }
 

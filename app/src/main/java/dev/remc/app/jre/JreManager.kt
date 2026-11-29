@@ -87,12 +87,27 @@ class JreManager(private val context: Context) {
         "-XX:-UsePerfData",       // no /tmp/hsperfdata on Android
     )
 
+    /**
+     * Fallback for the HotSpot java.home problem: put a real COPY of libjvm.so at <jre>/lib/server/libjvm.so so that
+     * realpath(libjvm) already lands inside the JRE tree (no interposer needed). Costs ~20MB of app storage.
+     */
+    fun localJvmCopy(): File {
+        val dst = File(jreHome, "lib/server/libjvm.so")
+        val src = libjvm()
+        if (!dst.exists() || java.nio.file.Files.isSymbolicLink(dst.toPath()) || dst.length() != src.length()) {
+            dst.delete(); dst.parentFile?.mkdirs(); src.copyTo(dst, overwrite = true)
+        }
+        return dst
+    }
+
     fun launcher(): File = File(nativeDir, LAUNCHER_LIB)
     fun libjvm(): File = File(nativeDir, "libjvm.so")
 
     /** Full command line: launcher <libjvm> <jvm flags...> --main <class> <args...> (see native/remc_launcher.c). */
-    fun command(extraJvmFlags: List<String>, mainClass: String, args: List<String> = emptyList()): List<String> =
-        listOf(launcher().absolutePath, libjvm().absolutePath) + baseJvmFlags() + extraJvmFlags +
+    fun command(
+        extraJvmFlags: List<String>, mainClass: String, args: List<String> = emptyList(), jvm: File = libjvm(),
+    ): List<String> =
+        listOf(launcher().absolutePath, jvm.absolutePath) + baseJvmFlags() + extraJvmFlags +
             listOf("--main", mainClass) + args
 
     companion object {
