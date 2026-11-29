@@ -29,7 +29,7 @@ class MainActivity : Activity() {
         val pad = (16 * resources.displayMetrics.density).toInt()
 
         runButton = Button(this).apply {
-            text = "Java 테스트 (java -version)"
+            text = "JVM 테스트"
             setOnClickListener { runProbe() }
         }
         val copy = Button(this).apply { text = "리포트 복사"; setOnClickListener { copyReport() } }
@@ -38,7 +38,7 @@ class MainActivity : Activity() {
             typeface = Typeface.MONOSPACE
             textSize = 11f
             setTextIsSelectable(true)
-            text = "버튼을 눌러 번들된 JRE가 이 폰에서 실행되는지 확인하세요."
+            text = "버튼을 눌러 번들된 JVM이 이 폰에서 부팅되는지 확인하세요."
         }
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

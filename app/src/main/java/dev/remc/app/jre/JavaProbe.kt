@@ -8,7 +8,7 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
- * Step-2 PoC: does `java -version` actually run from nativeLibraryDir on this phone?
+ * Step-2 PoC: does the bundled JVM actually boot from nativeLibraryDir on this phone?
  * Produces one text report meant to be pasted back to the developer.
  */
 class JavaProbe(private val context: Context, private val jre: JreManager) {
@@ -38,37 +38,27 @@ class JavaProbe(private val context: Context, private val jre: JreManager) {
 
         out("-- prepare --")
         out(jre.prepare())
-        if (!jre.isBundled() || !jre.launcher().exists()) {
-            out("중단: 번들된 JRE 또는 ${JreManager.LAUNCHER_LIB} 가 없습니다.")
+        if (!jre.isBundled() || !jre.launcher().exists() || !jre.libjvm().exists()) {
+            out("중단: 번들된 JRE, ${JreManager.LAUNCHER_LIB} 또는 libjvm.so 가 없습니다.")
             return sb.toString()
         }
         out()
 
-        // Attempt 1: plain `java -version` through the launcher with JAVA_HOME trick + explicit flags.
-        val a1 = attempt(
-            "A1 launcher + JAVA_HOME trick",
-            listOf(jre.launcher().absolutePath) + jre.baseJvmFlags() + "-version",
-            jre.environment(),
-            ::out,
-        )
-        if (!a1) {
-            // Attempt 2: same, with launcher tracing so we can see where home detection goes wrong.
-            attempt(
-                "A2 same + _JAVA_LAUNCHER_DEBUG=1",
-                listOf(jre.launcher().absolutePath) + jre.baseJvmFlags() + "-version",
-                jre.environment(debugLauncher = true),
-                ::out,
-            )
-            // Attempt 3: without our -D overrides, in case they confuse a patched launcher.
-            attempt(
-                "A3 bare (no -D flags)",
-                listOf(jre.launcher().absolutePath, "-version"),
-                jre.environment(),
-                ::out,
-            )
+        val probeDir = File(context.filesDir, "probe").apply { mkdirs() }
+        context.assets.open("probe/Probe.class").use { i -> File(probeDir, "Probe.class").outputStream().use { i.copyTo(it) } }
+        val cp = "-Djava.class.path=${probeDir.absolutePath}"
+        val hsErr = File(context.cacheDir, "hs_err_probe.log").apply { delete() }
+        val errFlag = "-XX:ErrorFile=${hsErr.absolutePath}"
+
+        val a1 = attempt("P1 native launcher -> Probe", jre.command(listOf(cp, errFlag, "-Xmx256M"), "Probe"), jre.environment(), ::out)
+        if (a1) {
+            attempt("P1b HTTPS check (needs internet)", jre.command(listOf(cp, "-Xmx256M"), "Probe", listOf("tls")), jre.environment(), ::out)
+        } else {
+            attempt("P2 verbose (-Xint, -Xlog)", jre.command(listOf(cp, errFlag, "-Xint", "-Xlog:all=info:stdout", "-Xmx256M"), "Probe"), jre.environment(), ::out)
+            if (hsErr.exists()) { out("-- hs_err (first 60 lines) --"); hsErr.readLines().take(60).forEach { out("  $it") } }
         }
         out()
-        out(if (a1) "RESULT: OK — java -version 동작" else "RESULT: FAIL — 위 로그를 그대로 복사해서 가져오세요")
+        out(if (a1) "RESULT: OK — JVM 부팅 및 Probe 실행 성공" else "RESULT: FAIL — 위 로그를 그대로 복사해서 가져오세요")
         return sb.toString()
     }
 

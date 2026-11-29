@@ -68,31 +68,34 @@ class JreManager(private val context: Context) {
         return "JRE 링크 트리 생성 완료 (${entries.size} 항목, nativeDir에 없는 파일 $missing 개)"
     }
 
-    /** Environment for running the bundled launcher (see CLAUDE.md "JRE launch" for the reasoning). */
-    fun environment(debugLauncher: Boolean = false): Map<String, String> = buildMap {
-        // OpenJDK-mobile launcher patch: when argv[0] is not named "java" on Android, SetExecname()
-        // uses $JAVA_HOME/bin/java as its own location -> home detection resolves to our symlink tree.
-        put("JAVA_HOME", jreHome.absolutePath)
-        put("LD_LIBRARY_PATH", nativeDir.absolutePath)
-        put("HOME", context.filesDir.absolutePath)
-        put("TMPDIR", context.cacheDir.absolutePath)
-        if (debugLauncher) put("_JAVA_LAUNCHER_DEBUG", "1")
-    }
+    /** Environment for the launcher child process. libjvm's deps (libjava, libandroid-*, libc++_shared) live in nativeDir. */
+    fun environment(): Map<String, String> = mapOf(
+        "LD_LIBRARY_PATH" to nativeDir.absolutePath,
+        "HOME" to context.filesDir.absolutePath,
+        "TMPDIR" to context.cacheDir.absolutePath,
+    )
 
-    /** Flags that make the JVM independent of launcher home-detection and of a normal JRE layout. */
+    /** JVM flags that replace the home auto-detection the stock launcher can't do from a flat lib dir. */
     fun baseJvmFlags(): List<String> = listOf(
         "-Djava.home=${jreHome.absolutePath}",
         "-Dsun.boot.library.path=${nativeDir.absolutePath}",
         "-Djava.library.path=${nativeDir.absolutePath}",
         "-Djava.io.tmpdir=${context.cacheDir.absolutePath}",
-        "-Xshare:off",
-        "-XX:-UsePerfData",
+        "-Dfile.encoding=UTF-8",
+        "-Xshare:off",            // no CDS archive in the flat layout
+        "-XX:-UsePerfData",       // no /tmp/hsperfdata on Android
     )
 
     fun launcher(): File = File(nativeDir, LAUNCHER_LIB)
+    fun libjvm(): File = File(nativeDir, "libjvm.so")
+
+    /** Full command line: launcher <libjvm> <jvm flags...> --main <class> <args...> (see native/remc_launcher.c). */
+    fun command(extraJvmFlags: List<String>, mainClass: String, args: List<String> = emptyList()): List<String> =
+        listOf(launcher().absolutePath, libjvm().absolutePath) + baseJvmFlags() + extraJvmFlags +
+            listOf("--main", mainClass) + args
 
     companion object {
         const val MANIFEST_ASSET = "jre-manifest.txt"
-        const val LAUNCHER_LIB = "libjava_exec.so"
+        const val LAUNCHER_LIB = "libremc_launcher.so"
     }
 }

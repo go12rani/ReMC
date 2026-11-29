@@ -46,8 +46,12 @@ class ServerManager(private val context: Context) {
             if (!paperJar.exists()) PaperDownloader.download(paperJar) { log("[remc] $it") }
             log("[remc] ${jre.prepare()}")
             val mem = memoryPlan()
-            val cmd = listOf(jre.launcher().absolutePath) + jre.baseJvmFlags() +
-                listOf("-Xms${mem}M", "-Xmx${mem}M", "-jar", paperJar.absolutePath, "nogui")
+            val main = java.util.jar.JarFile(paperJar).use { it.manifest.mainAttributes.getValue("Main-Class") }
+                ?: error("paper.jar 에 Main-Class 가 없습니다")
+            val cmd = jre.command(
+                listOf("-Xms${mem}M", "-Xmx${mem}M", "-XX:+UseSerialGC", "-Djava.class.path=${paperJar.absolutePath}"),
+                main, listOf("nogui"),
+            )
             log("[remc] ${cmd.joinToString(" ")}")
             state = State.STARTING
             val pb = ProcessBuilder(cmd).directory(serverDir).redirectErrorStream(true)
