@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Assemble an aarch64 bionic JDK 21 from Termux packages and pack it into the APK inputs.
+# Assemble an aarch64 bionic JDK (default 25; JDK=21 to override) from Termux packages and pack it into the APK inputs.
 # Needs: curl, ar, tar, xz, python3. Output goes through scripts/pack-jre.sh.
 # Termux packages are GPL-compatible builds of OpenJDK (GPLv2+CE); keep this script as the provenance record.
 set -euo pipefail
+jdk="${JDK:-25}"   # Minecraft 26.1+ / current Paper require Java 25
 root="$(cd "$(dirname "$0")/.." && pwd)"
 repo="https://packages.termux.dev/apt/termux-main"
 work="$root/jre-work/termux"
@@ -19,10 +20,10 @@ fetch() { # <package> -> extracts into $work/pkg-<package>
   echo "$sha  $work/dl/$p.deb" | sha256sum -c --quiet
   mkdir -p "$work/pkg-$p"; (cd "$work/pkg-$p" && ar x "$work/dl/$p.deb" && tar xf data.tar.*)
 }
-for p in openjdk-21 libandroid-shmem libandroid-spawn ca-certificates-java; do fetch "$p"; done
+for p in "openjdk-$jdk" libandroid-shmem libandroid-spawn ca-certificates-java; do fetch "$p"; done
 
 pfx="data/data/com.termux/files/usr"
-cp -a "$work/pkg-openjdk-21/$pfx/lib/jvm/java-21-openjdk/." "$work/jre/"
+cp -a "$work/pkg-openjdk-$jdk/$pfx/lib/jvm/java-$jdk-openjdk/." "$work/jre/"
 cp "$work/pkg-libandroid-shmem/$pfx/lib/libandroid-shmem.so" "$work/jre/lib/"
 cp "$work/pkg-libandroid-spawn/$pfx/lib/libandroid-spawn.so" "$work/jre/lib/"
 # cacerts is a dangling Termux symlink -> replace with the real file

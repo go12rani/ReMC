@@ -31,8 +31,9 @@ Termux JDK 21 의 `libjli.so` 에는 `JAVA_HOME` 처리가 없고 `/proc/self/ex
 - **Plan B′ — JNI 인프로세스**: `android:process=":server"` 서비스에서 같은 JNI_CreateJavaVM 을 앱 프로세스 안에서 호출. 재시작 = 프로세스 kill.
 - **Plan C — targetSdk 28 (Termux 방식)**: exec 금지는 targetSdk 29+ 에만 적용. Play 불가, 정책 리스크 → 최후 수단.
 
-## JRE sourcing (현재: Termux openjdk-21, 풀 JDK)
-- `scripts/fetch-termux-jre.sh`: packages.termux.dev 에서 openjdk-21 + libandroid-shmem + libandroid-spawn + ca-certificates-java 를 받아 SHA-256 검증 후 조립 → `pack-jre.sh`.
+## JRE sourcing (현재: Termux openjdk-25, 풀 JDK)
+- **Java 25 필수**: Minecraft 26.1+ (현재 Paper 최신) 는 Java 25 요구 — 실기기에서 JDK 21 로 Paperclip 실행 시 확인됨. `JDK=21 scripts/fetch-termux-jre.sh` 로 21 도 가능(1.21.x 까지).
+- `scripts/fetch-termux-jre.sh`: packages.termux.dev 에서 openjdk-$JDK(기본 25) + libandroid-shmem + libandroid-spawn + ca-certificates-java 를 받아 SHA-256 검증 후 조립 → `pack-jre.sh`.
   - 보정: ① dangling `cacerts` 심볼릭 링크를 실제 파일로 교체 ② 모든 ELF 의 DT_NEEDED `libz.so.1`→`libz.so`(동일 길이 패치, 시스템 libz 사용; 현재 libjli·libzip) ③ `libc++_shared.so` 는 NDK 에서(build-launcher.sh).
   - 해결 안 한 의존성(헤드리스 서버엔 불필요, 로드 시에만 실패): libinstrument·libjdwp→libiconv, libjsound→libasound, libjavajpeg→libjpeg.so.8, liblcms→liblcms2. **주의**: ICC 프로필이 든 PNG 를 ImageIO 로 읽으면 lcms 가 필요할 수 있음(server-icon.png) — 문제 생기면 Termux littlecms 번들.
   - Android 엔 /etc/localtime 이 없어 JVM 이 GMT 로 잡음 → `-Duser.timezone=<Android 기본 TZ>` 전달.
@@ -51,9 +52,9 @@ Termux JDK 21 의 `libjli.so` 에는 `JAVA_HOME` 처리가 없고 `/proc/self/ex
 
 ## 작업 순서 / 상태
 1. [x] 프로젝트 생성 + 빌드 확인 (AGP 8.11.1, Kotlin 2.1.21, Gradle 8.14.3, compileSdk 35)
-2. [~] **JVM PoC** — 실기기(SM-S731N, Android 17/API 37): ✅ 런처 exec ✅ libjvm 복사본 dlopen ✅ JVM 부팅 ✅ Probe 의 java.version/java.home/SHA-256 출력. ❌ libzip→libz.so.1 → 패치 후 재검증 대기
+2. [x] **JVM PoC** — 실기기(SM-S731N, Android 17/API 37)에서 JDK 21 로 `RESULT: OK` (런처 exec, libjvm 복사본 dlopen, Probe, HTTPS). JDK 25 로 교체 후 재확인 필요.
 3. [~] 포그라운드 서비스(`ServerService`, specialUse, wake+wifi lock), `ServerManager`(자식 프로세스, graceful stop), 콘솔 링버퍼 + 브릿지 `console(since)` 폴링 — **빌드만 검증, 실기기 미검증**
-4. [~] `PaperDownloader`(Fill v3 API, SHA-256 검증) + EULA(브릿지 `acceptEula()` 후에만 eula.txt 작성) — **Fill API 응답 형태는 문서 기억 기반, 실제 호출 미검증** (실패 시 콘솔에 오류 표시)
+4. [~] `PaperDownloader`(Fill v3 API, SHA-256 검증) ✅ 실기기에서 다운로드·Paperclip 실행 확인 + EULA(동의 버튼 후에만 eula.txt 작성). 서버 부팅은 Java 25 번들 후 재검증.
 5. [x] ~~shadcn 대시보드~~ → 네이티브 `DashboardActivity` 로 대체 (설정 화면은 Step 7 과 함께)
 6. [ ] playit 터널 연동
 7. [ ] RAM 자동 튜닝 + 첫 실행 안내 (배터리 최적화, 발열 경고)
@@ -71,4 +72,4 @@ Termux JDK 21 의 `libjli.so` 에는 `JAVA_HOME` 처리가 없고 `/proc/self/ex
 ## 구조 메모 (Step 3-4)
 - `server/ServerManager` 가 서버 프로세스 유일 소유자. 실행 명령은 `JreManager` 에서만 조립 → 런처 방식(A/B/C)이 바뀌어도 이 계층은 불변.
 - 대시보드: `DashboardActivity`(네이티브, 1초 폴링) — 시작/정지, EULA 동의, 실시간 콘솔, 명령 입력.
-- 서버 데이터: `filesDir/server`. 메모리는 임시 휴리스틱(RAM 40%, 768~3072MB) — Step 7 에서 교체.
+- 서버 데이터: `filesDir/server`. 메모리는 임시 휴리스틱(Xmx=RAM 40%, 768~3072MB; Xms≤1024MB 로 LMK 위험 완화) — Step 7 에서 교체.

@@ -49,7 +49,7 @@ class ServerManager(private val context: Context) {
             val main = java.util.jar.JarFile(paperJar).use { it.manifest.mainAttributes.getValue("Main-Class") }
                 ?: error("paper.jar 에 Main-Class 가 없습니다")
             val cmd = jre.command(
-                listOf("-Xms${mem}M", "-Xmx${mem}M", "-XX:+UseSerialGC", "-Djava.class.path=${paperJar.absolutePath}"),
+                listOf("-Xms${minOf(mem, 1024)}M", "-Xmx${mem}M", "-XX:+UseSerialGC", "-Djava.class.path=${paperJar.absolutePath}"),
                 main, listOf("nogui"),
             )
             log("[remc] ${cmd.joinToString(" ")}")
