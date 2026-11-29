@@ -13,6 +13,7 @@
     <application
         android:allowBackup="false"
         android:extractNativeLibs="true"
+        android:icon="@drawable/ic_launcher"
         android:label="ReMC"
         android:largeHeap="true"
         android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
@@ -36,5 +37,16 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Hosts a user-started local Minecraft Java server process" />
         </service>
+
+        <provider
+            android:name=".server.ServerDocumentsProvider"
+            android:authorities="dev.remc.app.documents"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
     </application>
 </manifest>

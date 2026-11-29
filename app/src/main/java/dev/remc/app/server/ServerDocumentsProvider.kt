@@ -1,0 +1,114 @@
+package dev.remc.app.server
+
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract.Document
+import android.provider.DocumentsContract.Root
+import android.provider.DocumentsProvider
+import android.webkit.MimeTypeMap
+import dev.remc.app.R
+import java.io.File
+import java.io.FileNotFoundException
+
+/**
+ * Exposes filesDir/server (worlds, plugins, server.properties, logs) to the system file picker / Files app,
+ * so users can browse, copy, edit and delete server files without root. Document ID = path relative to the root.
+ */
+class ServerDocumentsProvider : DocumentsProvider() {
+    private val base: File by lazy { File(context!!.filesDir, "server").apply { mkdirs() }.canonicalFile }
+
+    override fun onCreate() = true
+
+    override fun queryRoots(projection: Array<out String>?): Cursor {
+        val c = MatrixCursor(projection ?: ROOT_COLS)
+        c.newRow().apply {
+            add(Root.COLUMN_ROOT_ID, ROOT_ID)
+            add(Root.COLUMN_DOCUMENT_ID, "")
+            add(Root.COLUMN_TITLE, "ReMC 서버 파일")
+            add(Root.COLUMN_SUMMARY, "월드, 플러그인, server.properties")
+            add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD)
+            add(Root.COLUMN_ICON, R.drawable.ic_launcher)
+            add(Root.COLUMN_MIME_TYPES, "*/*")
+        }
+        return c
+    }
+
+    private fun resolve(id: String): File {
+        val f = File(base, id).canonicalFile
+        if (f != base && !f.path.startsWith(base.path + File.separator)) throw SecurityException("outside server dir")
+        return f
+    }
+
+    private fun idOf(f: File) = if (f == base) "" else f.relativeTo(base).path
+
+    private fun mimeOf(f: File): String {
+        if (f.isDirectory) return Document.MIME_TYPE_DIR
+        val ext = f.extension.lowercase()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+    }
+
+    private fun addRow(c: MatrixCursor, f: File) {
+        var flags = Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_RENAME
+        flags = flags or if (f.isDirectory) Document.FLAG_DIR_SUPPORTS_CREATE else Document.FLAG_SUPPORTS_WRITE
+        c.newRow().apply {
+            add(Document.COLUMN_DOCUMENT_ID, idOf(f))
+            add(Document.COLUMN_DISPLAY_NAME, if (f == base) "server" else f.name)
+            add(Document.COLUMN_SIZE, if (f.isFile) f.length() else null)
+            add(Document.COLUMN_MIME_TYPE, mimeOf(f))
+            add(Document.COLUMN_LAST_MODIFIED, f.lastModified())
+            add(Document.COLUMN_FLAGS, if (f == base) Document.FLAG_DIR_SUPPORTS_CREATE else flags)
+        }
+    }
+
+    override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor {
+        val f = resolve(documentId)
+        if (!f.exists()) throw FileNotFoundException(documentId)
+        return MatrixCursor(projection ?: DOC_COLS).also { addRow(it, f) }
+    }
+
+    override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor {
+        val c = MatrixCursor(projection ?: DOC_COLS)
+        resolve(parentDocumentId).listFiles()?.sortedBy { it.name.lowercase() }?.forEach { addRow(c, it) }
+        return c
+    }
+
+    override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor =
+        ParcelFileDescriptor.open(resolve(documentId), ParcelFileDescriptor.parseMode(mode))
+
+    override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String {
+        val parent = resolve(parentDocumentId)
+        var f = File(parent, displayName.replace('/', '_'))
+        var n = 1
+        while (f.exists()) f = File(parent, "${f.nameWithoutExtension} (${n++})${if (f.extension.isEmpty()) "" else "." + f.extension}")
+        if (mimeType == Document.MIME_TYPE_DIR) f.mkdirs() else f.createNewFile()
+        return idOf(resolve(idOf(f)))
+    }
+
+    override fun deleteDocument(documentId: String) {
+        val f = resolve(documentId)
+        if (f == base) throw SecurityException("cannot delete root")
+        f.deleteRecursively()
+    }
+
+    override fun renameDocument(documentId: String, displayName: String): String {
+        val f = resolve(documentId)
+        if (f == base) throw SecurityException("cannot rename root")
+        val dst = File(f.parentFile, displayName.replace('/', '_'))
+        if (!f.renameTo(dst)) throw FileNotFoundException("rename failed")
+        return idOf(dst.canonicalFile)
+    }
+
+    override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean =
+        runCatching { val p = resolve(parentDocumentId); val c = resolve(documentId); c.path.startsWith(p.path) }.getOrDefault(false)
+
+    companion object {
+        const val AUTHORITY = "dev.remc.app.documents"
+        const val ROOT_ID = "server"
+        private val ROOT_COLS = arrayOf(Root.COLUMN_ROOT_ID, Root.COLUMN_DOCUMENT_ID, Root.COLUMN_TITLE, Root.COLUMN_SUMMARY,
+            Root.COLUMN_FLAGS, Root.COLUMN_ICON, Root.COLUMN_MIME_TYPES)
+        private val DOC_COLS = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_SIZE,
+            Document.COLUMN_MIME_TYPE, Document.COLUMN_LAST_MODIFIED, Document.COLUMN_FLAGS)
+    }
+}

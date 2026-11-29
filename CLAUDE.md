@@ -72,4 +72,6 @@ Termux JDK 21 의 `libjli.so` 에는 `JAVA_HOME` 처리가 없고 `/proc/self/ex
 ## 구조 메모 (Step 3-4)
 - `server/ServerManager` 가 서버 프로세스 유일 소유자. 실행 명령은 `JreManager` 에서만 조립 → 런처 방식(A/B/C)이 바뀌어도 이 계층은 불변.
 - 대시보드: `DashboardActivity`(네이티브, 1초 폴링) — 시작/정지, EULA 동의, 실시간 콘솔, 명령 입력.
+- **서버 파일 접근**: `ServerDocumentsProvider`(DocumentsProvider, authority `dev.remc.app.documents`)가 `filesDir/server` 를 시스템 파일 앱 사이드바("ReMC 서버 파일")에 노출 → 월드/플러그인/server.properties 복사·편집·삭제 가능. 외부 저장소(Android/data)는 느리고 Android 11+ 에서 파일 앱 접근이 막혀 채택 안 함. 대시보드의 "서버 폴더 열기" 버튼이 `vnd.android.document/root` 인텐트로 연다(기기별 동작 미검증 — 안 되면 사이드바 안내 토스트).
+- **접속 주소 표시**: `Net.lanAddresses()`(site-local IPv4) + `server.properties` 의 server-port. 5초마다 갱신, "주소 복사" 버튼.
 - 서버 데이터: `filesDir/server`. 메모리는 임시 휴리스틱(Xmx=RAM 40%, 768~3072MB; Xms≤1024MB 로 LMK 위험 완화) — Step 7 에서 교체.

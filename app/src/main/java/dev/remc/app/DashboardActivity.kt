@@ -6,12 +6,19 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.inputmethod.EditorInfo
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.provider.DocumentsContract
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import dev.remc.app.server.Net
+import dev.remc.app.server.ServerDocumentsProvider
 import dev.remc.app.server.ServerManager
 import dev.remc.app.server.State
 
@@ -19,6 +26,8 @@ import dev.remc.app.server.State
 class DashboardActivity : Activity() {
     private lateinit var mgr: ServerManager
     private lateinit var status: TextView
+    private lateinit var address: TextView
+    private var tickCount = 0
     private lateinit var eulaBox: LinearLayout
     private lateinit var startBtn: Button
     private lateinit var stopBtn: Button
@@ -37,6 +46,11 @@ class DashboardActivity : Activity() {
         val pad = (12 * resources.displayMetrics.density).toInt()
 
         status = TextView(this).apply { textSize = 16f }
+        address = TextView(this).apply { setTextIsSelectable(true); textSize = 15f }
+        val toolRow = LinearLayout(this).apply {
+            addView(Button(context).apply { text = "주소 복사"; setOnClickListener { copyAddress() } }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(Button(context).apply { text = "서버 폴더 열기"; setOnClickListener { openFiles() } }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
         eulaBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(TextView(context).apply { text = "서버를 시작하려면 Minecraft EULA(https://aka.ms/MinecraftEULA)에 동의해야 합니다." })
@@ -66,7 +80,7 @@ class DashboardActivity : Activity() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad * 2, pad, pad)
-            addView(status); addView(eulaBox); addView(row)
+            addView(status); addView(address); addView(toolRow); addView(eulaBox); addView(row)
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(cmdRow)
         })
@@ -82,6 +96,7 @@ class DashboardActivity : Activity() {
     }
 
     private fun refresh() {
+        if (tickCount++ % 5 == 0) updateAddress()
         val s = mgr.state
         status.text = "상태: $s" + (mgr.paperVersion()?.let { " · Paper $it" } ?: "")
         eulaBox.visibility = if (mgr.eulaAccepted()) android.view.View.GONE else android.view.View.VISIBLE
@@ -97,4 +112,31 @@ class DashboardActivity : Activity() {
     }
 
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()
+
+    private fun addresses(): List<String> {
+        val port = Net.serverPort(mgr.serverDir)
+        return Net.lanAddresses().map { "$it:$port" }
+    }
+
+    private fun updateAddress() {
+        val a = addresses()
+        address.text = if (a.isEmpty()) "접속 주소: Wi-Fi에 연결되어 있지 않습니다"
+        else "접속 주소 (같은 Wi-Fi에서):\n" + a.joinToString("\n")
+    }
+
+    private fun copyAddress() {
+        val a = addresses().firstOrNull() ?: return toast("Wi-Fi에 연결되어 있지 않습니다")
+        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("ReMC", a))
+        toast("복사됨: $a")
+    }
+
+    /** Opens the system file app on the server folder (provider root). Falls back to a hint if no app handles it. */
+    private fun openFiles() {
+        val uri = DocumentsContract.buildRootUri(ServerDocumentsProvider.AUTHORITY, ServerDocumentsProvider.ROOT_ID)
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "vnd.android.document/root"))
+        } catch (_: Exception) {
+            toast("파일 앱을 열고 왼쪽 메뉴의 'ReMC 서버 파일'을 선택하세요")
+        }
+    }
 }
