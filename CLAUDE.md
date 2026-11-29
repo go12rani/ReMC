@@ -45,8 +45,8 @@ nativeLibraryDir 은 **평평**하고 파일명이 `lib*.so` 여야만 설치 �
 ## 작업 순서 / 상태
 1. [x] 프로젝트 생성 + 빌드 확인 (AGP 8.11.1, Kotlin 2.1.21, Gradle 8.14.3, compileSdk 35)
 2. [~] **JRE PoC** — 코드/패키징 스크립트 완료, **실기기 검증 대기** (JRE 바이너리 필요)
-3. [ ] 포그라운드 서비스, 서버 프로세스 관리, 콘솔 로그 스트리밍
-4. [ ] paper.jar 자동 다운로드(Paper 다운로드 API) + EULA 동의 화면
+3. [~] 포그라운드 서비스(`ServerService`, specialUse, wake+wifi lock), `ServerManager`(자식 프로세스, graceful stop), 콘솔 링버퍼 + `/api/console?since=` 폴링 — **빌드만 검증, 실기기 미검증**
+4. [~] `PaperDownloader`(Fill v3 API, SHA-256 검증) + EULA(`POST /api/eula` 후에만 eula.txt 작성) — **Fill API 응답 형태는 문서 기억 기반, 실제 호출 미검증** (실패 시 콘솔에 오류 표시)
 5. [ ] shadcn 대시보드 (React+Vite → assets 로 빌드, NanoHTTPD 서빙)
 6. [ ] playit 터널 연동
 7. [ ] RAM 자동 튜닝 + 첫 실행 안내 (배터리 최적화, 발열 경고)
@@ -59,3 +59,9 @@ nativeLibraryDir 은 **평평**하고 파일명이 `lib*.so` 여야만 설치 �
 ## 빈 곳 / TODO
 - 라이선스 미정 (JRE·playit 번들 재배포 조건과 함께 결정).
 - 런처 아이콘/브랜딩 없음.
+
+## 구조 메모 (Step 3-4)
+- `server/ServerManager` 가 서버 프로세스 유일 소유자. 실행 명령은 `JreManager` 에서만 조립 → 런처 방식(A/B/C)이 바뀌어도 이 계층은 불변.
+- HTTP API(`HttpApi`, NanoHTTPD 8080, 전 인터페이스 바인딩): `/api/status|start|stop|eula|command|console`. 임시 대시보드는 `assets/web/index.html` (Step 5 에서 React 빌드 산출물로 교체).
+- 서버 데이터: `filesDir/server`. 메모리는 임시 휴리스틱(RAM 40%, 768~3072MB) — Step 7 에서 교체.
+- 보안 TODO: HTTP API 가 LAN 에 무인증 노출됨 → Step 5 에서 토큰/PIN 필요.

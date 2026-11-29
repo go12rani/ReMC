@@ -39,5 +39,5 @@ android {
 }
 
 dependencies {
-    // Intentionally empty for the PoC. NanoHTTPD etc. arrive in step 3+.
+    implementation("org.nanohttpd:nanohttpd:2.3.1")
 }
