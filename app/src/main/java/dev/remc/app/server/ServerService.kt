@@ -20,7 +20,7 @@ class ServerService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "remc 서버", NotificationManager.IMPORTANCE_LOW))
         val n = Notification.Builder(this, CH)
-            .setContentTitle("ReMC").setContentText("마인크래프트 서버 실행 환경 유지 중")
+            .setContentTitle("ReMC").setContentText("마인크래프트 서버 실행 중 (정지하면 자동 종료)")
             .setSmallIcon(android.R.drawable.stat_sys_upload).setOngoing(true).build()
         startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
 
@@ -31,10 +31,14 @@ class ServerService : Service() {
             .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "remc:wifi").apply { acquire() }
     }
 
-    override fun onStartCommand(i: Intent?, f: Int, id: Int) = START_STICKY
+    override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
+        ServerManager.get(this).onStopped = { stopSelf() }
+        return START_NOT_STICKY   // if Android kills us the server child is gone too; do not respawn an empty service
+    }
     override fun onBind(i: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        ServerManager.get(this).onStopped = null
         ServerManager.get(this).stop()
         wake?.release(); wifi?.release()
         super.onDestroy()

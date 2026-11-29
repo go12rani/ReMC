@@ -51,20 +51,9 @@ class MainActivity : Activity() {
             setPadding(pad, pad * 2, pad, pad)
             addView(TextView(this@MainActivity).apply { text = "ReMC — JVM PoC"; textSize = 20f })
             addView(buttons)
-            addView(Button(this@MainActivity).apply {
-                text = "서버 대시보드 열기"
-                setOnClickListener { openDashboard() }
-            })
             addView(ScrollView(this@MainActivity).apply { addView(logView) }, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         setContentView(root)
-    }
-
-    private fun openDashboard() {
-        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
-        startForegroundService(Intent(this, dev.remc.app.server.ServerService::class.java))
-        startActivity(Intent(this, DashboardActivity::class.java))
     }
 
     private fun runProbe() {

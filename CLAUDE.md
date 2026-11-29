@@ -57,7 +57,7 @@ Termux JDK 21 의 `libjli.so` 에는 `JAVA_HOME` 처리가 없고 `/proc/self/ex
 4. [~] `PaperDownloader`(Fill v3 API, SHA-256 검증) ✅ 실기기에서 다운로드·Paperclip 실행 확인 + EULA(동의 버튼 후에만 eula.txt 작성). 서버 부팅은 Java 25 번들 후 재검증.
 5. [x] ~~shadcn 대시보드~~ → 네이티브 `DashboardActivity` 로 대체 (설정 화면은 Step 7 과 함께)
 6. [ ] playit 터널 연동
-7. [ ] RAM 자동 튜닝 + 첫 실행 안내 (배터리 최적화, 발열 경고)
+7. [x] RAM 자동 튜닝(`Tuning`: 힙/view-distance/simulation-distance/max-players 티어, 사용자가 바꾼 server.properties 값은 보존) + 첫 실행 안내(`GuideActivity`: 배터리 최적화 제외, 발열/충전, 권장 인원). **빌드·로직 검증만, 화면 실기기 미검증**
 
 ## 개발 환경 메모
 - Android SDK: `/opt/android-sdk` (platforms;android-35, build-tools;35.0.0). `local.properties` 의 `sdk.dir` 로 지정(커밋 금지).
@@ -74,4 +74,6 @@ Termux JDK 21 의 `libjli.so` 에는 `JAVA_HOME` 처리가 없고 `/proc/self/ex
 - 대시보드: `DashboardActivity`(네이티브, 1초 폴링) — 시작/정지, EULA 동의, 실시간 콘솔, 명령 입력.
 - **서버 파일 접근**: `ServerDocumentsProvider`(DocumentsProvider, authority `dev.remc.app.documents`)가 `filesDir/server` 를 시스템 파일 앱 사이드바("ReMC 서버 파일")에 노출 → 월드/플러그인/server.properties 복사·편집·삭제 가능. 외부 저장소(Android/data)는 느리고 Android 11+ 에서 파일 앱 접근이 막혀 채택 안 함. 대시보드의 "서버 폴더 열기" 버튼이 `vnd.android.document/root` 인텐트로 연다(기기별 동작 미검증 — 안 되면 사이드바 안내 토스트).
 - **접속 주소 표시**: `Net.lanAddresses()`(site-local IPv4) + `server.properties` 의 server-port. 5초마다 갱신, "주소 복사" 버튼.
-- 서버 데이터: `filesDir/server`. 메모리는 임시 휴리스틱(Xmx=RAM 40%, 768~3072MB; Xms≤1024MB 로 LMK 위험 완화) — Step 7 에서 교체.
+- **시작 화면 = `DashboardActivity`** (MainActivity 는 '진단' 화면으로 강등). 최초 1회 `GuideActivity` 자동 표시, 배터리 최적화가 켜져 있으면 대시보드에 빨간 경고.
+- **서비스 수명**: 시작 버튼이 `ServerService`(포그라운드, wake+wifi lock)를 띄우고, 서버 프로세스가 끝나면 `ServerManager.onStopped` 로 서비스가 스스로 종료 → 서버가 꺼져 있으면 wake lock 없음. `START_NOT_STICKY`(서비스가 죽으면 자식 서버도 죽으므로 빈 서비스 재기동 안 함).
+- 서버 데이터: `filesDir/server`. 메모리 티어는 `Tuning.plan()` (3GB 미만 1024MB / 4.5GB 미만 1536 / 6.5GB 미만 2048 / 9.5GB 미만 3072 / 이상 4096; Android 가 보고하는 totalMem 은 광고 용량보다 작음). Xms≤1024MB 로 LMK 위험 완화.

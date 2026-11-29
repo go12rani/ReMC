@@ -20,6 +20,7 @@ import android.widget.Toast
 import dev.remc.app.server.Net
 import dev.remc.app.server.ServerDocumentsProvider
 import dev.remc.app.server.ServerManager
+import dev.remc.app.server.Tuning
 import dev.remc.app.server.State
 
 /** Plain native control screen: start/stop, EULA consent, live console, command input. Polls ServerManager once a second. */
@@ -27,6 +28,7 @@ class DashboardActivity : Activity() {
     private lateinit var mgr: ServerManager
     private lateinit var status: TextView
     private lateinit var address: TextView
+    private lateinit var warn: TextView
     private var tickCount = 0
     private lateinit var eulaBox: LinearLayout
     private lateinit var startBtn: Button
@@ -43,10 +45,21 @@ class DashboardActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         mgr = ServerManager.get(this)
+        if (!GuideActivity.done(this)) startActivity(Intent(this, GuideActivity::class.java))
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
         val pad = (12 * resources.displayMetrics.density).toInt()
 
         status = TextView(this).apply { textSize = 16f }
         address = TextView(this).apply { setTextIsSelectable(true); textSize = 15f }
+        warn = TextView(this).apply {
+            setTextColor(0xFFB00020.toInt())
+            setOnClickListener { startActivity(Intent(this@DashboardActivity, GuideActivity::class.java)) }
+        }
+        val toolRow2 = LinearLayout(this).apply {
+            addView(Button(context).apply { text = "안내"; setOnClickListener { startActivity(Intent(context, GuideActivity::class.java)) } }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(Button(context).apply { text = "진단(JVM 테스트)"; setOnClickListener { startActivity(Intent(context, MainActivity::class.java)) } }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
         val toolRow = LinearLayout(this).apply {
             addView(Button(context).apply { text = "주소 복사"; setOnClickListener { copyAddress() } }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(Button(context).apply { text = "서버 폴더 열기"; setOnClickListener { openFiles() } }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -59,7 +72,7 @@ class DashboardActivity : Activity() {
                 setOnClickListener { mgr.acceptEula(); refresh() }
             })
         }
-        startBtn = Button(this).apply { text = "시작"; setOnClickListener { mgr.start()?.let { toast(it) } } }
+        startBtn = Button(this).apply { text = "시작"; setOnClickListener { startServer() } }
         stopBtn = Button(this).apply { text = "정지"; setOnClickListener { mgr.stop() } }
         console = TextView(this).apply { typeface = Typeface.MONOSPACE; textSize = 11f; setTextIsSelectable(true) }
         scroll = ScrollView(this).apply { addView(console) }
@@ -80,7 +93,7 @@ class DashboardActivity : Activity() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad * 2, pad, pad)
-            addView(status); addView(address); addView(toolRow); addView(eulaBox); addView(row)
+            addView(status); addView(warn); addView(address); addView(toolRow); addView(toolRow2); addView(eulaBox); addView(row)
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(cmdRow)
         })
@@ -88,6 +101,12 @@ class DashboardActivity : Activity() {
 
     override fun onStart() { super.onStart(); ui.post(tick) }
     override fun onStop() { ui.removeCallbacks(tick); super.onStop() }
+
+    private fun startServer() {
+        // The service keeps the process + CPU/Wi-Fi locks alive; it stops itself when the server process ends.
+        startForegroundService(Intent(this, dev.remc.app.server.ServerService::class.java))
+        mgr.start()?.let { toast(it); stopService(Intent(this, dev.remc.app.server.ServerService::class.java)) }
+    }
 
     private fun send() {
         val c = input.text.toString().trim()
@@ -122,6 +141,8 @@ class DashboardActivity : Activity() {
         val a = addresses()
         address.text = if (a.isEmpty()) "접속 주소: Wi-Fi에 연결되어 있지 않습니다"
         else "접속 주소 (같은 Wi-Fi에서):\n" + a.joinToString("\n")
+        address.text = address.text.toString() + "\n" + Tuning.plan(Tuning.totalRamMb(this)).label
+        warn.text = if (GuideActivity.batteryOk(this)) "" else "⚠ 배터리 최적화가 켜져 있어 서버가 꺼질 수 있습니다 (눌러서 해결)"
     }
 
     private fun copyAddress() {

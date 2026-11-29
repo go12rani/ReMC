@@ -21,6 +21,9 @@ class ServerManager(private val context: Context) {
 
     fun log(s: String) = console.add(s)
 
+    /** Set by ServerService so it can stop itself (and release wake locks) when the server process is gone. */
+    @Volatile var onStopped: (() -> Unit)? = null
+
     // ---- EULA: only ever written after an explicit user action (POST /api/eula) ----
     fun eulaAccepted(): Boolean =
         File(serverDir, "eula.txt").takeIf { it.exists() }?.readLines()?.any { it.trim() == "eula=true" } == true
@@ -45,7 +48,10 @@ class ServerManager(private val context: Context) {
         try {
             if (!paperJar.exists()) PaperDownloader.download(paperJar) { log("[remc] $it") }
             log("[remc] ${jre.prepare()}")
-            val mem = memoryPlan()
+            val plan = Tuning.plan(Tuning.totalRamMb(context))
+            Tuning.applyProperties(serverDir, plan)
+            log("[remc] ${plan.label}")
+            val mem = plan.xmxMb
             val main = java.util.jar.JarFile(paperJar).use { it.manifest.mainAttributes.getValue("Main-Class") }
                 ?: error("paper.jar 에 Main-Class 가 없습니다")
             val cmd = jre.command(
@@ -67,6 +73,7 @@ class ServerManager(private val context: Context) {
             log("[remc] 오류: ${e.message}")
         } finally {
             process = null; state = State.STOPPED
+            onStopped?.invoke()
         }
     }
 
@@ -83,13 +90,6 @@ class ServerManager(private val context: Context) {
     fun sendCommand(cmd: String): Boolean {
         val p = process ?: return false
         return runCatching { p.outputStream.apply { write((cmd + "\n").toByteArray()); flush() }; true }.getOrDefault(false)
-    }
-
-    /** Placeholder heuristic (step 7 does the real tuning): 40% of RAM, clamped 768..3072 MB. */
-    private fun memoryPlan(): Int {
-        val mi = ActivityManager.MemoryInfo()
-        (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mi)
-        return (mi.totalMem / 1024 / 1024 * 4 / 10).toInt().coerceIn(768, 3072)
     }
 
     companion object {
