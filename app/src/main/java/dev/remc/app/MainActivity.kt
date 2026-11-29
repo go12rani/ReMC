@@ -34,6 +34,7 @@ class MainActivity : Activity() {
         }
         val copy = Button(this).apply { text = "리포트 복사"; setOnClickListener { copyReport() } }
         val share = Button(this).apply { text = "공유"; setOnClickListener { shareReport() } }
+        val docTest = Button(this).apply { text = "파일 공유 테스트"; setOnClickListener { runProviderTest() } }
         logView = TextView(this).apply {
             typeface = Typeface.MONOSPACE
             textSize = 11f
@@ -51,9 +52,42 @@ class MainActivity : Activity() {
             setPadding(pad, pad * 2, pad, pad)
             addView(TextView(this@MainActivity).apply { text = "ReMC — JVM PoC"; textSize = 20f })
             addView(buttons)
+            addView(docTest)
             addView(ScrollView(this@MainActivity).apply { addView(logView) }, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         setContentView(root)
+    }
+
+    /** Same queries the Files app makes against ServerDocumentsProvider; same-uid callers skip MANAGE_DOCUMENTS. */
+    private fun runProviderTest() {
+        thread(name = "provider-test") {
+            val auth = dev.remc.app.server.ServerDocumentsProvider.AUTHORITY
+            val sb = StringBuilder("== ReMC 파일 공유 테스트 ==\n")
+            fun dump(label: String, uri: android.net.Uri): String? {
+                sb.append("-- $label\n   $uri\n")
+                var firstDocId: String? = null
+                try {
+                    contentResolver.query(uri, null, null, null, null).use { c ->
+                        if (c == null) { sb.append("   cursor = null\n"); return null }
+                        sb.append("   rows=${c.count} cols=${c.columnNames.joinToString()}\n")
+                        while (c.moveToNext()) {
+                            val row = (0 until c.columnCount).joinToString(" | ") { "${c.getColumnName(it)}=${runCatching { c.getString(it) }.getOrNull()}" }
+                            sb.append("   $row\n")
+                            val i = c.getColumnIndex(android.provider.DocumentsContract.Root.COLUMN_DOCUMENT_ID)
+                            if (firstDocId == null && i >= 0) firstDocId = c.getString(i)
+                        }
+                    }
+                } catch (e: Exception) { sb.append("   EXCEPTION: $e\n") }
+                return firstDocId
+            }
+            val rootDoc = dump("roots", android.provider.DocumentsContract.buildRootsUri(auth)) ?: "root"
+            dump("root document '$rootDoc'", android.provider.DocumentsContract.buildDocumentUri(auth, rootDoc))
+            dump("children of '$rootDoc'", android.provider.DocumentsContract.buildChildDocumentsUri(auth, rootDoc))
+            sb.append("-- provider error log\n")
+            sb.append(File(filesDir, dev.remc.app.server.ServerDocumentsProvider.ERROR_LOG).takeIf { it.exists() }?.readText()?.takeLast(3000) ?: "   (none)\n")
+            report = sb.toString()
+            runOnUiThread { logView.text = report }
+        }
     }
 
     private fun runProbe() {

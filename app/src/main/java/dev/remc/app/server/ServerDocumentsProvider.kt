@@ -22,7 +22,18 @@ class ServerDocumentsProvider : DocumentsProvider() {
 
     override fun onCreate() = true
 
-    override fun queryRoots(projection: Array<out String>?): Cursor {
+    /** Runs [block]; any failure is appended to filesDir/provider-errors.txt (shown by the diagnostics screen), then rethrown. */
+    private fun <T> logged(what: String, block: () -> T): T = try {
+        block()
+    } catch (e: Exception) {
+        runCatching {
+            File(context!!.filesDir, ERROR_LOG).appendText("${java.util.Date()} $what: $e\n")
+        }
+        android.util.Log.e("ReMC", "provider $what failed", e)
+        throw e
+    }
+
+    override fun queryRoots(projection: Array<out String>?): Cursor = logged("queryRoots") {
         val c = MatrixCursor(projection ?: ROOT_COLS)
         c.newRow().apply {
             add(Root.COLUMN_ROOT_ID, ROOT_ID)
@@ -33,11 +44,12 @@ class ServerDocumentsProvider : DocumentsProvider() {
             add(Root.COLUMN_ICON, R.drawable.ic_launcher)
             add(Root.COLUMN_MIME_TYPES, "*/*")
         }
-        return c
+        c
     }
 
     private fun resolve(id: String): File {
-        if (id != ROOT_DOC && !id.startsWith("$ROOT_DOC/")) throw FileNotFoundException(id)
+        if (id.isEmpty()) return base   // stale id cached by the Files app from an earlier build
+        if (id != ROOT_DOC && !id.startsWith("$ROOT_DOC/")) throw FileNotFoundException("bad document id: '$id'")
         val f = File(base, id.removePrefix(ROOT_DOC).removePrefix("/")).canonicalFile
         if (f != base && !f.path.startsWith(base.path + File.separator)) throw SecurityException("outside server dir")
         return f
@@ -64,20 +76,21 @@ class ServerDocumentsProvider : DocumentsProvider() {
         }
     }
 
-    override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor {
+    override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor = logged("queryDocument('$documentId')") {
         val f = resolve(documentId)
         if (!f.exists()) throw FileNotFoundException(documentId)
-        return MatrixCursor(projection ?: DOC_COLS).also { addRow(it, f) }
+        MatrixCursor(projection ?: DOC_COLS).also { addRow(it, f) }
     }
 
-    override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor {
-        val c = MatrixCursor(projection ?: DOC_COLS)
-        resolve(parentDocumentId).listFiles()?.sortedBy { it.name.lowercase() }?.forEach { addRow(c, it) }
-        return c
-    }
+    override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor =
+        logged("queryChildDocuments('$parentDocumentId')") {
+            val c = MatrixCursor(projection ?: DOC_COLS)
+            resolve(parentDocumentId).listFiles()?.sortedBy { it.name.lowercase() }?.forEach { addRow(c, it) }
+            c
+        }
 
     override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor =
-        ParcelFileDescriptor.open(resolve(documentId), ParcelFileDescriptor.parseMode(mode))
+        logged("openDocument('$documentId', $mode)") { ParcelFileDescriptor.open(resolve(documentId), ParcelFileDescriptor.parseMode(mode)) }
 
     override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String {
         val parent = resolve(parentDocumentId)
@@ -109,6 +122,7 @@ class ServerDocumentsProvider : DocumentsProvider() {
         const val AUTHORITY = "dev.remc.app.documents"
         const val ROOT_ID = "server"
         private const val ROOT_DOC = "root"
+        const val ERROR_LOG = "provider-errors.txt"
         private val ROOT_COLS = arrayOf(Root.COLUMN_ROOT_ID, Root.COLUMN_DOCUMENT_ID, Root.COLUMN_TITLE, Root.COLUMN_SUMMARY,
             Root.COLUMN_FLAGS, Root.COLUMN_ICON, Root.COLUMN_MIME_TYPES)
         private val DOC_COLS = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_SIZE,
