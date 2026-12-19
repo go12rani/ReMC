@@ -62,7 +62,7 @@ class ServerEditActivity : Activity() {
         val o = orig
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(20), dp(16), dp(24)) }
-        root.addView(label(if (o == null) "새 서버" else "서버 설정", 22f, p.ink, bold = true))
+        root.addView(label(if (o == null) "새 서버" else "종류·버전", 22f, p.ink, bold = true))
         if (o != null && running(o)) root.addView(label("이 서버는 실행 중입니다. 정지한 뒤에 바꿀 수 있습니다.", 14f, p.ink).apply { setPadding(0, dp(6), 0, 0) })
 
         root.addView(section("이름 (폴더 이름)") {

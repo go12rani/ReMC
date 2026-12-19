@@ -27,6 +27,8 @@ import dev.remc.app.playit.PlayitManager
 import dev.remc.app.playit.PlayitState
 import dev.remc.app.server.Backup
 import dev.remc.app.server.Instances
+import dev.remc.app.server.ServerType
+import dev.remc.app.server.Distros
 import dev.remc.app.server.Metrics
 import dev.remc.app.server.Net
 import dev.remc.app.server.Props
@@ -107,6 +109,11 @@ class DashboardActivity : Activity() {
     private lateinit var rconSwitch: Switch
     private lateinit var rconInfo: TextView
     private lateinit var backupBtn: Button
+    private lateinit var firstBox: View
+    private lateinit var settingsBtn: Button
+    private lateinit var webButtons: View
+    private lateinit var rconButtons: View
+    @Volatile private var creatingFirst = false
     @Volatile private var backingUp = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -211,6 +218,12 @@ class DashboardActivity : Activity() {
             addView(Button(context).apply { text = "EULA에 동의합니다"; setOnClickListener { Settings.acceptEula(context); refresh() } })
         }
         addView(eulaBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        firstBox = context.card(p).apply {
+            addView(label("아직 서버가 없습니다", 16f, p.ink, bold = true))
+            addView(label("아래 [시작]을 누르면 Paper 최신 안정 버전으로 '기본 서버'를 만들어 바로 켭니다. 다른 종류(모드 서버 등)를 원하면 직접 만드세요.", 14f, p.ink))
+            addView(Button(context).apply { text = "종류·버전 직접 고르기"; setOnClickListener { startActivity(Intent(context, ServerEditActivity::class.java)) } })
+        }
+        addView(firstBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
 
         val ctl = LinearLayout(context)
         startBtn = Button(context).apply { text = "시작"; setOnClickListener { startServer() } }
@@ -218,10 +231,12 @@ class DashboardActivity : Activity() {
         restartBtn = Button(context).apply { text = "재시작"; setOnClickListener { mgr.restart()?.let { toast(it) } } }
         listOf(startBtn, stopBtn, restartBtn).forEach { ctl.addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
         addView(ctl, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        settingsBtn = Button(context).apply { text = "게임 설정 · 플레이어"; setOnClickListener { openGameSettings() } }
+        addView(settingsBtn, LinearLayout.LayoutParams(-1, -2))
 
         section("접속 주소") {
-            lanText = label("", 15f, p.ink).apply { setTextIsSelectable(true); typeface = Typeface.MONOSPACE }
-            extText = label("", 15f, p.ink).apply { setTextIsSelectable(true); typeface = Typeface.MONOSPACE }
+            lanText = label("", 15f, p.ink).apply { setTextIsSelectable(true) }
+            extText = label("", 15f, p.ink).apply { setTextIsSelectable(true) }
             addView(lanText); gap(4); addView(extText)
             addView(buttons("주소 복사" to { copyAddress() }, "외부 주소 복사" to { copyExternal() }))
         }
@@ -274,7 +289,10 @@ class DashboardActivity : Activity() {
     private fun buildManagePage() = page {
         section("서버") {
             addView(label("서버를 여러 개 만들 수 있고(각자 폴더·월드), 종류(Paper·Purpur·Folia·Fabric·Forge·NeoForge·바닐라)와 버전을 고를 수 있습니다.", 13f, p.ink2))
-            addView(buttons("서버 목록 · 새 서버" to { startActivity(Intent(this@DashboardActivity, ServersActivity::class.java)) }))
+            addView(buttons(
+                "서버 목록 · 새 서버" to { startActivity(Intent(this@DashboardActivity, ServersActivity::class.java)) },
+                "게임 설정" to { openGameSettings() },
+            ))
             backupBtn = Button(context).apply { text = "지금 백업"; setOnClickListener { backupNow() } }
             addView(LinearLayout(context).apply {
                 addView(backupBtn, LinearLayout.LayoutParams(0, -2, 1f))
@@ -303,11 +321,12 @@ class DashboardActivity : Activity() {
             }
             webInfo = label("", 14f, p.ink).apply { setTextIsSelectable(true) }
             addView(webSwitch); addView(webInfo)
-            addView(buttons(
+            webButtons = buttons(
                 "주소 복사" to { Net.lanAddresses().firstOrNull()?.let { copy("http://$it:${Settings.WEB_PORT}") } ?: toast("Wi-Fi에 연결되어 있지 않습니다") },
                 "비밀번호 복사" to { copy(Settings.webPassword(this@DashboardActivity)) },
                 "새 비밀번호" to { Settings.newWebPassword(this@DashboardActivity); WebPanel.get(this@DashboardActivity).logoutAll(); refresh(); toast("바꿨습니다. 브라우저에서 다시 로그인하세요") },
-            ))
+            )
+            addView(webButtons)
             addView(label("켜 두면 서버가 꺼져 있어도 앱이 대기하며(알림 표시) 브라우저에서 서버를 켤 수 있습니다. 암호화되지 않은 연결이라 공용 Wi-Fi에선 끄세요.", 12f, p.ink2))
             gap(14)
             rconSwitch = Switch(context).apply {
@@ -316,10 +335,11 @@ class DashboardActivity : Activity() {
             }
             rconInfo = label("", 14f, p.ink).apply { setTextIsSelectable(true) }
             addView(rconSwitch); addView(rconInfo)
-            addView(buttons(
+            rconButtons = buttons(
                 "비밀번호 복사" to { copy(rconPassword()) },
                 "새 비밀번호" to { Settings.newRconPassword(this@DashboardActivity); refresh(); toast("다음 서버 시작부터 적용됩니다") },
-            ))
+            )
+            addView(rconButtons)
             addView(label("mcrcon 같은 RCON 프로그램으로 같은 Wi-Fi에서 명령을 보낼 수 있습니다. 서버를 (다시) 시작해야 적용됩니다.", 12f, p.ink2))
         }
         section("기타") {
@@ -333,9 +353,34 @@ class DashboardActivity : Activity() {
     // ------------------------------------------------------------------ actions
 
     private fun startServer() {
+        if (Instances.list(this).isEmpty()) return createFirstServer()
         // The service keeps the process + CPU/Wi-Fi locks alive; it stops itself when nothing needs it.
         ServerService.sync(this)
         mgr.start()?.let { toast(it) }   // on failure the service sees STOPPED and stops itself
+    }
+
+    /** Fresh install: one tap makes "기본 서버" on Paper's newest stable version and starts it. */
+    private fun createFirstServer() {
+        if (creatingFirst) return
+        creatingFirst = true; refresh()
+        toast("Paper 최신 안정 버전을 확인하는 중…")
+        thread {
+            val r = runCatching {
+                val d = Distros.of(ServerType.PAPER)
+                val v = d.recommended(d.versions()) ?: error("받을 수 있는 버전이 없습니다")
+                Instances.create(this, "기본 서버", ServerType.PAPER, v, null).also { Instances.setActive(this, it) }
+            }
+            runOnUiThread {
+                creatingFirst = false
+                r.fold({ startServer() }, { toast("서버를 만들지 못했습니다: ${it.message} (인터넷 연결을 확인하세요)") })
+                refresh()
+            }
+        }
+    }
+
+    private fun openGameSettings() {
+        val inst = mgr.current ?: Instances.active(this) ?: return toast("서버를 먼저 만드세요")
+        startActivity(Intent(this, GameSettingsActivity::class.java).putExtra("name", inst.name))
     }
 
     private fun send() {
@@ -384,27 +429,34 @@ class DashboardActivity : Activity() {
         }
         warnText.text = warns.joinToString("\n"); warnBox.visibility = if (warns.isEmpty()) View.GONE else View.VISIBLE
         eulaBox.visibility = if (s.eula) View.GONE else View.VISIBLE
-        startBtn.isEnabled = s.state == State.STOPPED && s.eula && inst?.configured == true
+        firstBox.visibility = if (inst == null) View.VISIBLE else View.GONE
+        startBtn.isEnabled = s.state == State.STOPPED && s.eula && !creatingFirst && (inst == null || inst.configured)
+        settingsBtn.isEnabled = inst != null
         stopBtn.isEnabled = s.state == State.PREPARING || s.state == State.STARTING || s.state == State.RUNNING
         restartBtn.isEnabled = s.state == State.RUNNING
 
-        lanText.text = if (s.lan.isEmpty()) "같은 Wi-Fi: Wi-Fi에 연결되어 있지 않습니다" else "같은 Wi-Fi: " + s.lan.joinToString("\n")
-        extText.text = "외부: " + (s.external ?: if (playit.isLinked()) "서버가 켜지면 표시" else "설정 안 됨 (관리 탭)")
+        lanText.text = if (s.lan.isEmpty()) "같은 Wi-Fi: Wi-Fi에 연결되어 있지 않습니다" else mono("같은 Wi-Fi: ", s.lan.joinToString("\n"))
+        extText.text = s.external?.let { mono("외부: ", it) } ?: ("외부: " + if (playit.isLinked()) "서버가 켜지면 표시" else "설정 안 됨 (관리 탭)")
 
         val hist = s.history
         val pl = s.players
         tPlayers.value.text = pl?.let { "${it.online} / ${it.max}" } ?: "—"
         tPlayers.sub.text = pl?.let { if (it.names.isEmpty()) "아무도 없음" else it.names.joinToString(", ") } ?: "서버가 켜지면 표시"
-        sPlayers.periodSec = 5; sPlayers.values = hist.map { it.players.toFloat() }
+        val times = hist.map { it.t }
+        sPlayers.set(times, hist.map { it.players.toFloat() })
         tTps.value.text = s.tps?.let { "%.1f".format(it) } ?: "—"
-        tTps.sub.text = s.tps?.let { if (it >= 18) "정상 (20이 최대)" else "렉 있음 (20이 정상)" } ?: "Paper·Purpur 에서만 표시"
+        tTps.sub.text = s.tps?.let { if (it >= 18) "정상 (20이 최대)" else "렉 있음 (20이 정상)" } ?: when {
+            inst?.type != ServerType.PAPER && inst?.type != ServerType.PURPUR -> "Paper·Purpur 에서만 표시"
+            s.state == State.RUNNING -> "측정 중…"
+            else -> "서버가 켜지면 표시"
+        }
         val on = s.state != State.STOPPED
         tCpu.value.text = if (on) "${s.cpu.toInt()}%" else "—"
         tCpu.sub.text = "폰 전체 ${s.cores}코어 기준"
-        sCpu.values = hist.map { it.cpu }
+        sCpu.set(times, hist.map { it.cpu })
         tMem.value.text = if (s.rssMb > 0) Fmt.mb(s.rssMb.toLong()) else "—"
         tMem.sub.text = "자바 힙 최대 ${Fmt.mb(s.heapMb.toLong())}"
-        sMem.values = hist.map { it.rssMb.toFloat() }
+        sMem.set(times, hist.map { it.rssMb.toFloat() })
         tUptime.value.text = s.uptimeSec?.let { Fmt.duration(it) } ?: "—"
         tUptime.sub.text = inst?.type?.label ?: ""
         val ph = s.phone
@@ -413,9 +465,10 @@ class DashboardActivity : Activity() {
         tempDot.color = when { ph.thermal <= 1 -> p.good; ph.thermal == 2 -> p.warning; ph.thermal == 3 -> p.serious; else -> p.critical }
         tBattery.value.text = if (ph.battery >= 0) "${ph.battery}%" else "—"
         tBattery.sub.text = if (ph.charging) "충전 중" else "충전기 연결 안 됨"
-        tRam.value.text = "여유 ${Fmt.mb(ph.ramAvailMb.toLong())}"
-        tRam.sub.text = "전체 ${Fmt.mb(ph.ramTotalMb.toLong())}"
-        mRam.fraction = 1f - ph.ramAvailMb.toFloat() / ph.ramTotalMb
+        val ramKnown = ph.ramTotalMb > 0
+        tRam.value.text = if (ramKnown) "여유 ${Fmt.mb(ph.ramAvailMb.toLong())}" else "—"
+        tRam.sub.text = if (ramKnown) "전체 ${Fmt.mb(ph.ramTotalMb.toLong())}" else ""
+        mRam.fraction = if (ramKnown) 1f - ph.ramAvailMb.toFloat() / ph.ramTotalMb else 0f
         tDisk.value.text = if (ph.storageFreeMb >= 0) "여유 ${Fmt.mb(ph.storageFreeMb)}" else "—"
         val folderMb = s.folderBytes?.let { it / 1048576 }
         tDisk.sub.text = folderMb?.let { "이 서버 폴더 ${Fmt.mb(it)}" } ?: ""
@@ -442,6 +495,8 @@ class DashboardActivity : Activity() {
             s.lan.isEmpty() -> "Wi-Fi에 연결되면 주소가 표시됩니다\n비밀번호: ${Settings.webPassword(this)}"
             else -> Net.lanAddresses().joinToString("\n") { "http://$it:${Settings.WEB_PORT}" } + "\n비밀번호: ${Settings.webPassword(this)}"
         }
+        webButtons.visibility = if (Settings.webEnabled(this)) View.VISIBLE else View.GONE
+        rconButtons.visibility = if (Settings.rconEnabled(this)) View.VISIBLE else View.GONE
         if (rconSwitch.isChecked != Settings.rconEnabled(this)) rconSwitch.isChecked = Settings.rconEnabled(this)
         rconInfo.text = if (Settings.rconEnabled(this))
             "포트 ${Settings.RCON_PORT} · 비밀번호: ${rconPassword()}" + (Net.lanAddresses().firstOrNull()?.let { "\n주소: $it:${Settings.RCON_PORT}" } ?: "")
@@ -502,6 +557,11 @@ class DashboardActivity : Activity() {
         val uri = DocumentsContract.buildRootUri(ServerDocumentsProvider.AUTHORITY, ServerDocumentsProvider.ROOT_ID)
         try { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "vnd.android.document/root")) }
         catch (_: Exception) { toast("파일 앱을 열고 왼쪽 메뉴의 'ReMC 서버 파일'을 선택하세요") }
+    }
+
+    /** "label: value" with only the address in monospace (Korean text in a monospace font looks broken). */
+    private fun mono(prefix: String, value: String): CharSequence = android.text.SpannableString(prefix + value).apply {
+        setSpan(android.text.style.TypefaceSpan("monospace"), prefix.length, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()

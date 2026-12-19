@@ -13,8 +13,8 @@ enum class ServerType(
     PURPUR("Purpur", "Paper 플러그인이 그대로 돌고 설정이 더 많습니다.", null, "plugins"),
     FOLIA("Folia", "여러 코어를 쓰는 Paper. 대부분의 플러그인이 동작하지 않습니다.", null, "plugins"),
     FABRIC("Fabric", "가벼운 모드 로더.", "Fabric Loader", "mods"),
-    FORGE("Forge", "큰 모드팩용. RAM 을 많이 씁니다.", "Forge", "mods"),
-    NEOFORGE("NeoForge", "큰 모드팩용. RAM 을 많이 씁니다.", "NeoForge", "mods"),
+    FORGE("Forge", "큰 모드팩용. RAM을 많이 씁니다.", "Forge", "mods"),
+    NEOFORGE("NeoForge", "큰 모드팩용. RAM을 많이 씁니다.", "NeoForge", "mods"),
     VANILLA("바닐라", "모장 공식 서버.", null, null);
 
     /** Paper-family servers keep nether/end in separate world folders and have a `tps` command. */

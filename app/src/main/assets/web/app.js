@@ -6,7 +6,7 @@ const api = async (path, body) => {
   const r = await fetch(path, opt);
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && path !== '/api/login') { showLogin(); throw new Error(j.error || '로그인 필요'); }
-  if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  if (!r.ok) throw Object.assign(new Error(j.error || ('HTTP ' + r.status)), { key: j.key });
   return j;
 };
 
@@ -84,26 +84,29 @@ function spark(parent) {
   svg.append(base, line, cross, end);
   const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true;
   parent.append(svg, tip);
-  const s = { values: [], fmt: (x) => String(x), period: 5, max: null, pts: [] };
+  // x is time: the last `window` ms end at the right edge, so a fresh server draws a short line instead of a fake trend
+  const s = { data: [], fmt: (x) => String(x), window: 900000, max: null, pts: [] };
   s.draw = () => {
     const w = svg.clientWidth || 200, h = svg.clientHeight || 44, pad = 5;
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     base.setAttribute('x1', 0); base.setAttribute('x2', w); base.setAttribute('y1', h - pad); base.setAttribute('y2', h - pad);
-    const vs = s.values; if (!vs.length) { line.setAttribute('points', ''); end.style.display = 'none'; return; }
-    const max = s.max || Math.max(1, ...vs);
-    s.pts = vs.map((v, i) => [pad + (vs.length === 1 ? w - 2 * pad : (w - 2 * pad) * i / (vs.length - 1)), pad + (h - 2 * pad) * (1 - Math.min(1, v / max))]);
+    const d = s.data; if (!d.length) { line.setAttribute('points', ''); end.style.display = 'none'; s.pts = []; return; }
+    const max = s.max || Math.max(1, ...d.map((p) => p[1]));
+    const tl = d[d.length - 1][0];
+    s.pts = d.map(([t, v]) => [pad + (w - 2 * pad) * (1 - Math.min(1, (tl - t) / s.window)), pad + (h - 2 * pad) * (1 - Math.min(1, v / max))]);
     line.setAttribute('points', s.pts.map((p) => p.join(',')).join(' '));
     const lp = s.pts[s.pts.length - 1]; end.style.display = ''; end.setAttribute('cx', lp[0]); end.setAttribute('cy', lp[1]);
   };
   const show = (ev) => {
-    if (s.pts.length < 2) return;
-    const r = svg.getBoundingClientRect();
-    const i = Math.max(0, Math.min(s.pts.length - 1, Math.round((ev.clientX - r.left) / r.width * (s.pts.length - 1))));
+    if (!s.pts.length) return;
+    const px = ev.clientX - svg.getBoundingClientRect().left;
+    let i = 0;
+    s.pts.forEach((p, k) => { if (Math.abs(p[0] - px) < Math.abs(s.pts[i][0] - px)) i = k; });
     const [x] = s.pts[i];
     cross.style.display = ''; cross.setAttribute('x1', x); cross.setAttribute('x2', x); cross.setAttribute('y1', 0); cross.setAttribute('y2', svg.clientHeight);
-    const ago = (s.values.length - 1 - i) * s.period;
+    const ago = Math.round((s.data[s.data.length - 1][0] - s.data[i][0]) / 1000);
     tip.hidden = false;
-    tip.textContent = s.fmt(s.values[i]) + ' · ' + (ago === 0 ? '지금' : ago >= 60 ? Math.round(ago / 60) + '분 전' : ago + '초 전');
+    tip.textContent = s.fmt(s.data[i][1]) + ' · ' + (ago < 3 ? '지금' : ago >= 60 ? Math.round(ago / 60) + '분 전' : ago + '초 전');
   };
   const hide = () => { cross.style.display = 'none'; tip.hidden = true; };
   svg.addEventListener('pointermove', show); svg.addEventListener('pointerdown', show);
@@ -135,25 +138,28 @@ function render(st) {
   $('restart').disabled = !(st.state === 'RUNNING');
   if (!st.eula) $('actionErr').textContent = '폰에서 먼저 Minecraft EULA 에 동의해야 합니다.';
 
-  $('lan').textContent = st.lan.length ? '같은 Wi-Fi: ' + st.lan.join(', ') : '같은 Wi-Fi: (주소 없음)';
-  $('ext').textContent = st.external ? '외부(playit): ' + st.external : '외부 접속: 설정 안 됨 또는 대기 중';
+  addr($('lan'), '같은 Wi-Fi: ', st.lan.length ? st.lan.join(', ') : null, 'Wi-Fi에 연결되어 있지 않습니다');
+  addr($('ext'), '외부(playit): ', st.external, '설정 안 됨 또는 대기 중');
 
   const hist = st.history || [];
+  const win = st.periodSec * 180 * 1000;
+  const series = (k) => hist.map((h) => [h[0], h[k]]);
   const p = st.players;
   tiles.players.v.textContent = p ? `${p.online} / ${p.max}` : '—';
   tiles.players.s.textContent = p ? (p.names.length ? p.names.join(', ') : '아무도 없음') : '서버가 켜지면 표시';
-  Object.assign(tiles.players.spark, { values: hist.map((h) => h[3]), fmt: (x) => x + '명', period: st.periodSec }); tiles.players.spark.draw();
+  Object.assign(tiles.players.spark, { data: series(3), fmt: (x) => x + '명', window: win }); tiles.players.spark.draw();
 
   tiles.tps.v.textContent = st.tps != null ? st.tps.toFixed(1) : '—';
-  tiles.tps.s.textContent = st.tps != null ? (st.tps >= 18 ? '정상 (20이 최대)' : '렉 있음 (20이 정상)') : 'Paper·Purpur 에서만 표시';
+  tiles.tps.s.textContent = st.tps != null ? (st.tps >= 18 ? '정상 (20이 최대)' : '렉 있음 (20이 정상)')
+    : !(st.server && st.server.tpsSupported) ? 'Paper·Purpur 에서만 표시' : st.state === 'RUNNING' ? '측정 중…' : '서버가 켜지면 표시';
 
   tiles.cpu.v.textContent = st.state === 'STOPPED' ? '—' : Math.round(st.cpu) + '%';
   tiles.cpu.s.textContent = `폰 전체 ${st.cores}코어 기준`;
-  Object.assign(tiles.cpu.spark, { values: hist.map((h) => h[1]), fmt: (x) => Math.round(x) + '%', period: st.periodSec, max: 100 }); tiles.cpu.spark.draw();
+  Object.assign(tiles.cpu.spark, { data: series(1), fmt: (x) => Math.round(x) + '%', window: win, max: 100 }); tiles.cpu.spark.draw();
 
   tiles.mem.v.textContent = st.rssMb ? mb(st.rssMb) : '—';
   tiles.mem.s.textContent = `자바 힙 최대 ${mb(st.heapMb)}`;
-  Object.assign(tiles.mem.spark, { values: hist.map((h) => h[2]), fmt: (x) => mb(x), period: st.periodSec }); tiles.mem.spark.draw();
+  Object.assign(tiles.mem.spark, { data: series(2), fmt: (x) => mb(x), window: win }); tiles.mem.spark.draw();
 
   tiles.uptime.v.textContent = st.uptimeSec != null ? dur(st.uptimeSec) : '—';
   tiles.uptime.s.textContent = st.server ? st.server.name : '';
@@ -163,12 +169,19 @@ function render(st) {
   tiles.temp.s.replaceChildren(dotEl(THERMAL(ph.thermal)), document.createTextNode(' 발열 상태: ' + ph.thermalLabel));
   tiles.battery.v.textContent = ph.battery >= 0 ? ph.battery + '%' : '—';
   tiles.battery.s.textContent = ph.charging ? '충전 중' : '충전기 연결 안 됨 — 서버용 폰은 충전 권장';
-  tiles.ram.v.textContent = '여유 ' + mb(ph.ramAvailMb);
-  tiles.ram.s.textContent = '전체 ' + mb(ph.ramTotalMb);
-  meter(tiles.ram.meter, 1 - ph.ramAvailMb / ph.ramTotalMb);
+  const ramKnown = ph.ramTotalMb > 0;
+  tiles.ram.v.textContent = ramKnown ? '여유 ' + mb(ph.ramAvailMb) : '—';
+  tiles.ram.s.textContent = ramKnown ? '전체 ' + mb(ph.ramTotalMb) : '';
+  meter(tiles.ram.meter, ramKnown ? 1 - ph.ramAvailMb / ph.ramTotalMb : 0);
   tiles.disk.v.textContent = ph.storageFreeMb >= 0 ? '여유 ' + mb(ph.storageFreeMb) : '—';
   tiles.disk.s.textContent = st.folderMb != null ? '이 서버 폴더 ' + mb(st.folderMb) : '';
   meter(tiles.disk.meter, st.folderMb != null && ph.storageFreeMb > 0 ? st.folderMb / (st.folderMb + ph.storageFreeMb) : 0);
+}
+// "label: value" with only the value in monospace (Korean in a monospace font looks broken)
+function addr(el, label, value, none) {
+  const v = document.createElement('span');
+  if (value) { v.className = 'mono'; v.textContent = value; } else { v.textContent = none; }
+  el.replaceChildren(document.createTextNode(label), v);
 }
 function dotEl(color) { const d = document.createElement('span'); d.className = 'dot'; d.style.background = color; return d; }
 
@@ -184,8 +197,120 @@ async function tick() {
       if (atBottom) el.scrollTop = el.scrollHeight;
     }
     since = con.next;
+    if ($('playersCard').open) loadPlayers();
+    if ($('settingsCard').open && last && last.server && settingsFor !== last.server.name && !dirty()) loadSettings();
   } catch (e) { /* 401 handled in api(); network blips are retried on the next tick */ }
 }
 window.addEventListener('resize', () => { if (last) render(last); });
+
+// ---------- game settings (server.properties, see GameSettings.kt) ----------
+let settings = null, settingsFor = null;
+const inputsByKey = {};
+const openGroups = new Set();  // folded groups the user opened, kept across reloads
+const valueOf = (f) => { const el = inputsByKey[f.key]; return f.kind === 'BOOL' ? String(el.checked) : f.kind === 'INT' ? el.value.trim() : el.value; };
+const dirty = () => settings ? settings.fields.filter((f) => inputsByKey[f.key] && valueOf(f) !== f.value) : [];
+function updateDirty() {
+  const n = dirty().length;
+  $('saveSettings').disabled = n === 0;
+  if (n) { $('settingsMsg').className = 'small muted'; $('settingsMsg').textContent = `바뀐 설정 ${n}개`; }
+}
+async function loadSettings() {
+  try { settings = await api('/api/settings'); } catch (e) { $('settingsMsg').className = 'small err'; $('settingsMsg').textContent = e.message; return; }
+  settingsFor = settings.server;
+  const form = $('settingsForm');
+  form.replaceChildren();
+  // most-used first: 기본·접속 open; world tuning and new-world-only keys folded
+  for (const [i, g] of settings.groups.entries()) {
+    const folded = i >= 2;
+    const fs = document.createElement(folded ? 'details' : 'fieldset');
+    if (folded) {
+      fs.className = 'fold sub';
+      const sm = document.createElement('summary'); sm.textContent = g; fs.append(sm);
+      fs.open = openGroups.has(g);
+      fs.addEventListener('toggle', () => { if (fs.open) openGroups.add(g); else openGroups.delete(g); });
+    } else { const lg = document.createElement('legend'); lg.textContent = g; fs.append(lg); }
+    if (g === '새 월드를 만들 때만') { const n = document.createElement('div'); n.className = 'small muted'; n.textContent = '이미 만들어진 월드에는 적용되지 않습니다.'; fs.append(n); }
+    for (const f of settings.fields.filter((x) => x.group === g)) {
+      const row = document.createElement('label'); row.className = 'field';
+      const name = document.createElement('span'); name.textContent = f.label;
+      let el;
+      if (f.kind === 'BOOL') { el = document.createElement('input'); el.type = 'checkbox'; el.checked = f.value === 'true'; }
+      else if (f.kind === 'INT') { el = document.createElement('input'); el.type = 'number'; el.min = f.min; el.max = f.max; el.value = f.value; }
+      else if (f.kind === 'CHOICE') { el = document.createElement('select'); for (const [v, l] of f.choices) { const o = document.createElement('option'); o.value = v; o.textContent = l; el.append(o); } el.value = f.value; }
+      else { el = document.createElement('input'); el.type = 'text'; el.maxLength = f.maxLen; el.value = f.value; }
+      el.name = f.key; el.id = 'set-' + f.key;
+      el.addEventListener('input', () => { el.removeAttribute('aria-invalid'); updateDirty(); });
+      el.addEventListener('change', updateDirty);
+      inputsByKey[f.key] = el;
+      row.append(name, el);
+      const help = (f.auto ? '폰 RAM에 맞춘 자동값입니다. ' : '') + f.help;
+      if (help.trim()) { const h = document.createElement('span'); h.className = 'help'; h.textContent = help; row.append(h); }
+      fs.append(row);
+    }
+    form.append(fs);
+  }
+  $('settingsNote').textContent = `'${settings.server}' 서버 · ` + (settings.running
+    ? '실행 중: 난이도·화이트리스트·게임 모드는 바로 적용되고, 나머지는 다시 시작하면 적용됩니다.'
+    : '저장하면 다음에 서버를 켤 때 적용됩니다.');
+  $('restartApply').hidden = !(settings.running && settings.pending);
+  $('settingsMsg').textContent = '';
+  updateDirty();
+}
+$('settingsCard').addEventListener('toggle', () => { if ($('settingsCard').open) loadSettings(); });
+$('settingsForm').addEventListener('submit', (e) => e.preventDefault());
+$('saveSettings').onclick = async () => {
+  const values = {};
+  for (const f of dirty()) values[f.key] = valueOf(f);
+  const msg = $('settingsMsg');
+  try {
+    const r = await api('/api/settings', { server: settingsFor, values });
+    const live = r.live.length ? ` (${r.live.join(', ')} 바로 적용)` : '';
+    await loadSettings();
+    msg.className = 'small ok';
+    msg.textContent = `저장했습니다${live}` + (r.needsRestart ? ' — 나머지는 다시 시작하면 적용됩니다.' : '');
+    $('restartApply').hidden = !r.needsRestart;
+  } catch (e) {
+    msg.className = 'small err'; msg.textContent = e.message;
+    const el = e.key && inputsByKey[e.key];
+    if (el) { const d = el.closest('details'); if (d) d.open = true; el.setAttribute('aria-invalid', 'true'); el.focus(); }
+  }
+};
+$('restartApply').onclick = async () => { await act('/api/restart'); $('restartApply').hidden = true; $('settingsMsg').textContent = '다시 시작합니다…'; };
+
+// ---------- players ----------
+let actionsLoaded = false;
+async function loadPlayers() {
+  let pl;
+  try { pl = await api('/api/players'); } catch (e) { return; }
+  if (!actionsLoaded) {
+    $('paction').replaceChildren(...pl.actions.map(([v, l]) => { const o = document.createElement('option'); o.value = v; o.textContent = l; return o; }));
+    actionsLoaded = true;
+  }
+  const lists = [['지금 접속 중', pl.running ? pl.online : null], ['관리자 (OP)', pl.ops], ['화이트리스트', pl.whitelist], ['차단됨', pl.banned]];
+  $('playerLists').replaceChildren(...lists.map(([title, names]) => {
+    const box = document.createElement('div');
+    const h = document.createElement('h3'); h.textContent = title; box.append(h);
+    const ul = document.createElement('ul');
+    if (!names) { const li = document.createElement('li'); li.className = 'muted small'; li.textContent = '서버가 꺼져 있습니다'; ul.append(li); }
+    else if (!names.length) { const li = document.createElement('li'); li.className = 'muted small'; li.textContent = '없음'; ul.append(li); }
+    for (const n of names || []) {
+      const li = document.createElement('li'); const b = document.createElement('button'); b.type = 'button'; b.textContent = n;
+      b.onclick = () => { $('pname').value = n; $('pname').focus(); }; li.append(b); ul.append(li);
+    }
+    box.append(ul); return box;
+  }));
+  for (const el of $('playerForm').elements) el.disabled = !pl.running;
+  if (!pl.running) $('playerMsg').textContent = '서버가 켜져 있을 때 바꿀 수 있습니다.';
+  else if ($('playerMsg').textContent === '서버가 켜져 있을 때 바꿀 수 있습니다.') $('playerMsg').textContent = '';
+}
+$('playersCard').addEventListener('toggle', () => { if ($('playersCard').open) loadPlayers(); });
+$('playerForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = $('pname').value.trim(), action = $('paction').value;
+  const msg = $('playerMsg');
+  if ((action === 'BAN' || action === 'OP') && !confirm(action === 'BAN' ? `${name} 을(를) 차단할까요?` : `${name} 에게 관리자 권한(모든 명령)을 줄까요?`)) return;
+  try { const r = await api('/api/player', { name, action }); msg.className = 'small ok'; msg.textContent = '보냈습니다: ' + r.command; setTimeout(loadPlayers, 1200); }
+  catch (err) { msg.className = 'small err'; msg.textContent = err.message; }
+});
 
 api('/api/session').then((s) => s.authed ? showApp() : showLogin()).catch(showLogin);

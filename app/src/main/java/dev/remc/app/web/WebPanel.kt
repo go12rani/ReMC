@@ -1,11 +1,13 @@
 package dev.remc.app.web
 
 import android.content.Context
+import dev.remc.app.server.GameSettings
 import dev.remc.app.server.Instances
 import dev.remc.app.server.ServerManager
 import dev.remc.app.server.Settings
 import dev.remc.app.server.Snapshot
 import dev.remc.app.server.State
+import dev.remc.app.server.Tuning
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -69,16 +71,6 @@ class WebPanel private constructor(private val ctx: Context) {
             val c = try { s.accept() } catch (_: Exception) { break }
             pool.execute { runCatching { handle(c) }; runCatching { c.close() } }
         }
-    }
-
-    private fun allowedClient(a: InetAddress): Boolean =
-        a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress ||
-            (a is Inet6Address && (a.address[0].toInt() and 0xFE) == 0xFC)   // IPv6 ULA fc00::/7
-
-    private fun hostOk(host: String?): Boolean {
-        val h = host?.trim()?.lowercase() ?: return false
-        val name = if (h.startsWith("[")) h.substringAfter('[').substringBefore(']') else h.substringBefore(':')
-        return name == "localhost" || Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(name) || (h.startsWith("[") && name.contains(':'))
     }
 
     private class Req(val method: String, val path: String, val query: Map<String, String>, val headers: Map<String, String>, val body: String) {
@@ -187,11 +179,51 @@ class WebPanel private constructor(private val ctx: Context) {
                 val e = mgr.start(inst)
                 if (e != null) err(out, 400, e) else json(out, 200, JSONObject().put("ok", true))
             }
+            "GET /api/settings" -> {
+                val inst = target(r.query["server"]) ?: return err(out, 400, "서버가 없습니다")
+                json(out, 200, GameSettings.toJson(inst.dir, tuned()).put("server", inst.name).put("running", runs(inst)))
+            }
+            "POST /api/settings" -> {
+                val b = r.json()
+                val inst = target(b.optString("server").ifEmpty { null }) ?: return err(out, 400, "서버가 없습니다")
+                val v = b.optJSONObject("values") ?: return err(out, 400, "values 가 없습니다")
+                val values = v.keys().asSequence().associateWith { v.get(it).toString() }
+                if (values.keys.any { GameSettings.field(it) == null }) return err(out, 400, "알 수 없는 설정이 있습니다")
+                for ((k, value) in values) GameSettings.validate(k, value)?.let { return json(out, 400, JSONObject().put("error", it).put("key", k)) }
+                val res = try { GameSettings.save(inst.dir, values, runs(inst), tuned()) { mgr.sendCommand(it) } }
+                    catch (e: Exception) { return err(out, 400, e.message ?: "저장 실패") }
+                if (res.saved > 0) mgr.log("[remc] 웹 제어판에서 게임 설정 ${res.saved}개를 바꿨습니다")
+                json(out, 200, JSONObject().put("ok", true).put("saved", res.saved).put("live", JSONArray(res.appliedLive)).put("needsRestart", res.needsRestart))
+            }
+            "GET /api/players" -> {
+                val inst = target(null) ?: return err(out, 400, "서버가 없습니다")
+                val on = runs(inst) && mgr.state == State.RUNNING
+                json(out, 200, JSONObject().put("running", on)
+                    .put("online", JSONArray(if (on) mgr.metrics.status?.names.orEmpty() else emptyList<String>()))
+                    .put("ops", JSONArray(GameSettings.names(inst.dir, "ops.json")))
+                    .put("whitelist", JSONArray(GameSettings.names(inst.dir, "whitelist.json")))
+                    .put("banned", JSONArray(GameSettings.names(inst.dir, "banned-players.json")))
+                    .put("actions", JSONArray(GameSettings.PlayerAction.entries.map { JSONArray().put(it.name).put(it.label) })))
+            }
+            "POST /api/player" -> {
+                val b = r.json()
+                val name = b.optString("name").trim()
+                val action = GameSettings.PlayerAction.entries.firstOrNull { it.name == b.optString("action") } ?: return err(out, 400, "할 일을 고르세요")
+                if (!GameSettings.NAME.matches(name)) return err(out, 400, "마인크래프트 이름은 영문·숫자·_ 16자까지입니다")
+                val cmd = action.cmd.format(name)
+                mgr.log("> $cmd   (웹 제어판)")
+                if (!mgr.sendCommand(cmd)) return err(out, 400, "서버가 실행 중이 아닙니다")
+                json(out, 200, JSONObject().put("ok", true).put("command", cmd))
+            }
             "POST /api/stop" -> { mgr.stop(); json(out, 200, JSONObject().put("ok", true)) }
             "POST /api/restart" -> { val e = mgr.restart(); if (e != null) err(out, 400, e) else json(out, 200, JSONObject().put("ok", true)) }
             else -> err(out, 404, "없는 API")
         }
     }
+
+    private fun target(name: String?) = name?.let { Instances.find(ctx, it) } ?: ServerManager.get(ctx).current ?: Instances.active(ctx)
+    private fun runs(i: dev.remc.app.server.Instance) = ServerManager.get(ctx).let { it.state != State.STOPPED && it.current?.dir == i.dir }
+    private fun tuned() = Tuning.plan(Tuning.totalRamMb(ctx)).properties
 
     private fun login(out: OutputStream, r: Req, ip: String) {
         if (r.method != "POST") return err(out, 405, "POST only")
@@ -213,7 +245,22 @@ class WebPanel private constructor(private val ctx: Context) {
 
     companion object {
         private const val SESSION_MS = 7L * 24 * 3600 * 1000
+
+        /** Loopback, RFC1918/link-local IPv4, link-local/ULA IPv6 (fc00::/7). Everything else is dropped silently. */
+        internal fun allowedClient(a: InetAddress): Boolean =
+            a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress ||
+                (a is Inet6Address && (a.address[0].toInt() and 0xFE) == 0xFC)
+
+        /** Host header must be an IP literal or localhost: a DNS name could be an attacker's domain rebound to the phone. */
+        internal fun hostOk(host: String?): Boolean {
+            val h = host?.trim()?.lowercase() ?: return false
+            val name = if (h.startsWith("[")) h.substringAfter('[').substringBefore(']') else h.substringBefore(':')
+            return name == "localhost" || Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(name) || (h.startsWith("[") && name.contains(':'))
+        }
         @Volatile private var inst: WebPanel? = null
         fun get(ctx: Context): WebPanel = inst ?: synchronized(this) { inst ?: WebPanel(ctx.applicationContext).also { inst = it } }
+
+        /** Tests only (each Robolectric test has a fresh Application). */
+        internal fun resetForTests() { inst?.stop(); inst = null }
     }
 }

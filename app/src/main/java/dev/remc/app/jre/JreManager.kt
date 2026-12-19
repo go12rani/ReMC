@@ -20,7 +20,7 @@ import java.io.File
  *   F <relpath> <libname>      regular file stored as nativeLibraryDir/<libname>
  *   L <relpath> <target>       symlink inside the JRE (target is relative, kept verbatim)
  */
-class JreManager(private val context: Context) {
+class JreManager(private val context: Context) : JavaRuntime {
 
     val nativeDir: File get() = File(context.applicationInfo.nativeLibraryDir)
     val jreHome: File get() = File(context.filesDir, "jre")
@@ -38,10 +38,10 @@ class JreManager(private val context: Context) {
     }
 
     /** True when scripts/pack-jre.sh output is part of this APK. */
-    fun isBundled(): Boolean = manifestEntries?.isNotEmpty() == true
+    override fun isBundled(): Boolean = manifestEntries?.isNotEmpty() == true
 
     /** Rebuilds the symlink tree if needed. Returns a human-readable summary line. */
-    fun prepare(): String {
+    override fun prepare(): String {
         val entries = manifestEntries ?: return "JRE가 APK에 포함되어 있지 않습니다 (scripts/pack-jre.sh 필요)"
         // nativeLibraryDir contains a random suffix that changes on every (re)install, so key the marker on it.
         val marker = File(jreHome, ".farm")
@@ -73,7 +73,7 @@ class JreManager(private val context: Context) {
     }
 
     /** Environment for the launcher child process. libjvm's deps (libjava, libandroid-*, libc++_shared) live in nativeDir. */
-    fun environment(): Map<String, String> = mapOf(
+    override fun environment(): Map<String, String> = mapOf(
         "LD_LIBRARY_PATH" to nativeDir.absolutePath,
         "REMC_JAVA_HOME" to jreHome.absolutePath,   // only used by remc_launcher.c REMC_DEBUG diagnostics
         "HOME" to context.filesDir.absolutePath,
@@ -114,9 +114,7 @@ class JreManager(private val context: Context) {
     fun libjvm(): File = localJvm()
 
     /** Full command line: launcher <libjvm> <jvm flags...> --main <class> <args...> (see native/remc_launcher.c). */
-    fun command(
-        extraJvmFlags: List<String>, mainClass: String, args: List<String> = emptyList(),
-    ): List<String> =
+    override fun command(extraJvmFlags: List<String>, mainClass: String, args: List<String>): List<String> =
         listOf(launcher().absolutePath, libjvm().absolutePath) + baseJvmFlags() + extraJvmFlags +
             listOf("--main", mainClass) + args
 

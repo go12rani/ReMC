@@ -26,7 +26,10 @@ data class Snapshot(
     fun toJson(ctx: Context): JSONObject = JSONObject().apply {
         put("state", state.name)
         put("eula", eula)
-        put("server", instance?.let { JSONObject().put("name", it.name).put("label", it.label).put("type", it.type?.label ?: JSONObject.NULL) } ?: JSONObject.NULL)
+        put("server", instance?.let {
+            JSONObject().put("name", it.name).put("label", it.label).put("type", it.type?.label ?: JSONObject.NULL)
+                .put("tpsSupported", it.type == ServerType.PAPER || it.type == ServerType.PURPUR)
+        } ?: JSONObject.NULL)
         put("servers", JSONArray(Instances.list(ctx).map { JSONObject().put("name", it.name).put("label", it.label) }))
         put("uptimeSec", uptimeSec ?: JSONObject.NULL)
         put("players", players?.let { JSONObject().put("online", it.online).put("max", it.max).put("names", JSONArray(it.names)).put("version", it.version) } ?: JSONObject.NULL)
@@ -51,16 +54,18 @@ data class Snapshot(
             val m = mgr.metrics
             val inst = mgr.current ?: Instances.active(ctx)
             val running = mgr.state == State.RUNNING
+            // only while a server process exists — after a stop the sampler may still hold the last values for a moment
+            val live = mgr.state == State.STARTING || running || mgr.state == State.STOPPING
             val port = inst?.let { Props.port(it.dir) } ?: 25565
             return Snapshot(
                 mgr.state, inst,
                 if (running && m.runningSince > 0) (System.currentTimeMillis() - m.runningSince) / 1000 else null,
                 if (running) m.status else null,
                 if (running) m.tps else null,
-                m.cpu, m.rssMb, Tuning.plan(Tuning.totalRamMb(ctx)).xmxMb, m.cores, m.phone(),
+                if (live) m.cpu else 0f, if (live) m.rssMb else 0, Tuning.plan(Tuning.totalRamMb(ctx)).xmxMb, m.cores, m.phone(),
                 Net.lanAddresses().map { "$it:$port" },
                 PlayitManager.get(ctx).address,
-                m.history(),
+                if (live) m.history() else emptyList(),
                 inst?.let { m.folderSize(it.dir) },
                 Settings.eula(ctx),
             )

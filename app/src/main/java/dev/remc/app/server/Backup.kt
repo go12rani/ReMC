@@ -1,6 +1,7 @@
 package dev.remc.app.server
 
 import android.content.Context
+import dev.remc.app.ui.Fmt
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -61,7 +62,7 @@ object Backup {
             if (live) mgr!!.sendCommand("save-on")
         }
         list(ctx, inst).drop(KEEP).forEach { it.delete() }
-        log("[remc] 백업 완료: ${out.name} (${out.length() / 1048576}MB, 최근 ${KEEP}개 보관)")
+        log("[remc] 백업 완료: ${out.name} (${Fmt.bytes(out.length())}, 최근 ${KEEP}개 보관)")
         return out
     }
 }

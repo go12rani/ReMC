@@ -50,4 +50,26 @@ button:disabled { opacity: .45; cursor: default; }
 .meter > i { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
 .console { height: 340px; overflow: auto; background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 8px; }
 .foot { text-align: center; }
+.fold > summary { cursor: pointer; font-weight: 600; list-style: none; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::before { content: "▸"; color: var(--ink2); }
+.fold[open] > summary::before { content: "▾"; }
+.fold[open] > summary { margin-bottom: 8px; }
+fieldset { border: 0; border-top: 1px solid var(--grid); margin: 10px 0 0; padding: 8px 0 0; }
+legend { font-weight: 600; padding: 0 6px 0 0; }
+.fold.sub { border-top: 1px solid var(--grid); margin-top: 10px; padding-top: 8px; }
+.fold.sub > summary { padding: 4px 0; }
+[aria-invalid="true"] { outline: 2px solid var(--err); outline-offset: 1px; }
+.field { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; padding: 6px 0; }
+.field .help { grid-column: 1 / -1; font-size: 13px; color: var(--ink2); }
+.field input[type=number] { width: 96px; flex: none; text-align: right; }
+.field input[type=text] { grid-column: 1 / -1; }
+.field select { flex: none; min-width: 9em; }
+.field input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); }
+.ok { color: var(--good); }
+.plists { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px 16px; margin-bottom: 10px; }
+.plists h3 { font-size: 13px; color: var(--ink2); margin: 0 0 4px; font-weight: 600; }
+.plists ul { list-style: none; margin: 0; padding: 0; }
+.plists li button { border: 0; background: none; padding: 3px 0; color: var(--accent); }
+#paction { flex: none; }
 @media (max-width: 480px) { .tiles { grid-template-columns: 1fr 1fr; } .tile .val { font-size: 19px; } }

@@ -65,13 +65,14 @@ class Dot(ctx: Context) : View(ctx) {
  * point (crosshair + value), since a phone has no hover.
  */
 class Sparkline(ctx: Context, private val p: Palette) : View(ctx) {
-    var values: List<Float> = emptyList(); set(v) { field = v; invalidate() }
+    private var times: List<Long> = emptyList()
+    private var values: List<Float> = emptyList()
     /** Max of the y scale; null = auto (max of data, at least [minMax]). */
     var fixedMax: Float? = null
     var minMax = 1f
     var format: (Float) -> String = { "%.0f".format(it) }
-    /** Seconds between samples, for the "n분 전" readout. */
-    var periodSec = 5
+    /** The x axis is time: the last [windowMs] end at the right edge, so a fresh server draws a short line, not a fake trend. */
+    var windowMs = dev.remc.app.server.Metrics.PERIOD_MS * dev.remc.app.server.Metrics.HISTORY
     private var touchX = -1f
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = ctx.dp(2).toFloat(); color = p.accent; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
     private val base = Paint().apply { strokeWidth = ctx.dp(1).toFloat(); color = p.grid }
@@ -81,33 +82,43 @@ class Sparkline(ctx: Context, private val p: Palette) : View(ctx) {
     private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = p.ink; textSize = ctx.dp(11).toFloat() }
     private val path = Path()
 
-    private fun xy(i: Int, v: Float, max: Float): Pair<Float, Float> {
-        val pad = context.dp(5).toFloat()
-        val w = width - 2 * pad; val h = height - 2 * pad
-        val x = pad + if (values.size <= 1) w else w * i / (values.size - 1)
-        return x to pad + h - h * (v / max).coerceIn(0f, 1f)
+    /** [t] in epoch ms (oldest first), same length as [v]. */
+    fun set(t: List<Long>, v: List<Float>) {
+        if (t == times && v == values) return
+        times = t; values = v; invalidate()
+    }
+
+    private fun x(i: Int): Float {
+        val pad = context.dp(5).toFloat(); val w = width - 2 * pad
+        val age = (times.last() - times[i]).toFloat() / windowMs
+        return pad + w * (1f - age.coerceIn(0f, 1f))
+    }
+
+    private fun y(v: Float, max: Float): Float {
+        val pad = context.dp(5).toFloat(); val h = height - 2 * pad
+        return pad + h - h * (v / max).coerceIn(0f, 1f)
     }
 
     override fun onDraw(c: Canvas) {
         val y0 = height - context.dp(5).toFloat()
         c.drawLine(0f, y0, width.toFloat(), y0, base)
-        if (values.isEmpty()) return
+        if (values.isEmpty() || times.size != values.size) return
         val max = fixedMax ?: maxOf(values.max(), minMax)
         path.reset()
-        values.forEachIndexed { i, v -> val (x, y) = xy(i, v, max); if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
+        values.forEachIndexed { i, v -> if (i == 0) path.moveTo(x(i), y(v, max)) else path.lineTo(x(i), y(v, max)) }
         c.drawPath(path, line)
-        val (lx, ly) = xy(values.size - 1, values.last(), max)
-        c.drawCircle(lx, ly, context.dp(5).toFloat(), ring)
-        c.drawCircle(lx, ly, context.dp(4).toFloat(), dot)
-        if (touchX >= 0 && values.size > 1) {
-            val i = ((touchX / width) * (values.size - 1)).toInt().coerceIn(0, values.size - 1)
-            val (x, y) = xy(i, values[i], max)
-            c.drawLine(x, 0f, x, height.toFloat(), cross)
-            c.drawCircle(x, y, context.dp(4).toFloat(), dot)
-            val ago = (values.size - 1 - i) * periodSec
-            val s = format(values[i]) + if (ago == 0) " · 지금" else " · ${if (ago >= 60) "${ago / 60}분" else "${ago}초"} 전"
+        val last = values.size - 1
+        c.drawCircle(x(last), y(values[last], max), context.dp(5).toFloat(), ring)
+        c.drawCircle(x(last), y(values[last], max), context.dp(4).toFloat(), dot)
+        if (touchX >= 0) {
+            val i = values.indices.minBy { kotlin.math.abs(x(it) - touchX) }
+            val px = x(i); val py = y(values[i], max)
+            c.drawLine(px, 0f, px, height.toFloat(), cross)
+            c.drawCircle(px, py, context.dp(4).toFloat(), dot)
+            val ago = ((times.last() - times[i]) / 1000).toInt()
+            val s = format(values[i]) + if (ago < 3) " · 지금" else " · ${if (ago >= 60) "${ago / 60}분" else "${ago}초"} 전"
             val tw = txt.measureText(s)
-            c.drawText(s, (x + context.dp(6)).let { if (it + tw > width) x - tw - context.dp(6) else it }, txt.textSize, txt)
+            c.drawText(s, (px + context.dp(6)).let { if (it + tw > width) px - tw - context.dp(6) else it }, txt.textSize, txt)
         }
     }
 
@@ -165,6 +176,11 @@ fun Context.grid(views: List<View>, cols: Int = 2, gapDp: Int = 8): LinearLayout
 
 object Fmt {
     fun mb(mb: Long): String = if (mb >= 1024) "%.1fGB".format(mb / 1024.0) else "${mb}MB"
+    fun bytes(b: Long): String = when {
+        b >= 1L shl 30 -> "%.1fGB".format(b / 1073741824.0)
+        b >= 1L shl 20 -> "%.1fMB".format(b / 1048576.0)
+        else -> "${(b + 1023) / 1024}KB"
+    }
     fun duration(sec: Long): String = when {
         sec < 60 -> "${sec}초"
         sec < 3600 -> "${sec / 60}분"

@@ -10,7 +10,7 @@
 <main id="login" hidden>
   <form id="loginForm" class="card narrow">
     <h1>ReMC 원격 제어</h1>
-    <p class="muted">폰의 ReMC 앱 → 설정 탭 → 원격 제어에 있는 비밀번호를 입력하세요.</p>
+    <p class="muted">폰의 ReMC 앱 → 관리 탭 → 원격 제어에 있는 비밀번호를 입력하세요.</p>
     <input id="pw" type="password" autocomplete="current-password" placeholder="비밀번호" required>
     <button type="submit" class="primary">로그인</button>
     <p id="loginErr" class="err" role="alert"></p>
@@ -42,11 +42,33 @@
 
   <section class="card">
     <h2>접속 주소</h2>
-    <div id="lan" class="mono"></div>
-    <div id="ext" class="mono"></div>
+    <div id="lan"></div>
+    <div id="ext"></div>
   </section>
 
   <section class="tiles" id="tiles"></section>
+
+  <details class="card fold" id="playersCard">
+    <summary>플레이어 <span class="muted small">관리자(OP) · 화이트리스트 · 내보내기 · 차단</span></summary>
+    <div id="playerLists" class="plists"></div>
+    <form id="playerForm" class="row">
+      <input id="pname" placeholder="플레이어 이름 (이름을 눌러도 됩니다)" autocomplete="off" maxlength="16">
+      <select id="paction"></select>
+      <button type="submit">실행</button>
+    </form>
+    <p id="playerMsg" class="small" role="status"></p>
+  </details>
+
+  <details class="card fold" id="settingsCard">
+    <summary>게임 설정 <span class="muted small">난이도 · 게임 모드 · 인원 · 화이트리스트 …</span></summary>
+    <p id="settingsNote" class="muted small"></p>
+    <form id="settingsForm"></form>
+    <div class="row buttons">
+      <button id="saveSettings" class="primary" disabled>저장</button>
+      <button id="restartApply" hidden>다시 시작해서 적용</button>
+      <span id="settingsMsg" class="small" role="status"></span>
+    </div>
+  </details>
 
   <section class="card">
     <h2>콘솔</h2>

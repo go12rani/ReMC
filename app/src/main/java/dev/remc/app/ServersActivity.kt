@@ -17,7 +17,7 @@ import dev.remc.app.ui.card
 import dev.remc.app.ui.dp
 import dev.remc.app.ui.label
 
-/** List of servers (one folder each). Tap = select; 설정 = type/version/rename/delete. */
+/** List of servers (one folder each): select, game settings, type/version/rename/delete. */
 class ServersActivity : Activity() {
     private lateinit var p: Palette
     private lateinit var list: LinearLayout
@@ -71,7 +71,11 @@ class ServersActivity : Activity() {
                         }
                     }, LinearLayout.LayoutParams(0, -2, 1f))
                     addView(Button(context).apply {
-                        text = "설정"
+                        text = "게임 설정"
+                        setOnClickListener { startActivity(Intent(context, GameSettingsActivity::class.java).putExtra("name", i.name)) }
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(Button(context).apply {
+                        text = "종류·버전"
                         setOnClickListener { startActivity(Intent(context, ServerEditActivity::class.java).putExtra("name", i.name)) }
                     }, LinearLayout.LayoutParams(0, -2, 1f))
                 })

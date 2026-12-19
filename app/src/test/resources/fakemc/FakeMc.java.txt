@@ -1,0 +1,139 @@
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.*;
+
+/**
+ * Stand-in for a Minecraft server in host tests: same console lines ReMC reacts to ("Done (", "Saved the game",
+ * TPS reply), a Server List Ping responder on server-port, a world folder to back up, and a graceful "stop".
+ * (Kept as .java.txt: AGP drops *.java files from test resources.)
+ * Extra test commands: "fake-join <name>", "fake-leave <name>", "fake-crash".
+ */
+public class FakeMc {
+    static final Set<String> players = new ConcurrentSkipListSet<>();
+    static int maxPlayers = 20;
+    static volatile boolean saving = true;
+    static Properties props = new Properties();
+    static final Map<String, Set<String>> lists = new ConcurrentHashMap<>();
+
+    /** Like vanilla's DedicatedServerSettings.update: the whole file is rewritten from the in-memory copy. */
+    static void storeProps() throws IOException {
+        try (Writer w = new FileWriter("server.properties", StandardCharsets.UTF_8)) { props.store(w, "Minecraft server properties"); }
+    }
+
+    static void storeList(String file) throws IOException {
+        StringBuilder sb = new StringBuilder("[");
+        int i = 0;
+        for (String n : lists.computeIfAbsent(file, k -> new ConcurrentSkipListSet<>())) {
+            if (i++ > 0) sb.append(',');
+            sb.append("{\"uuid\":\"00000000-0000-0000-0000-00000000000").append(i).append("\",\"name\":\"").append(n).append("\"}");
+        }
+        Files.writeString(Path.of(file), sb.append("]").toString());
+    }
+
+    static void listCmd(String file, String name, boolean add, String msg) throws IOException {
+        Set<String> s = lists.computeIfAbsent(file, k -> new ConcurrentSkipListSet<>());
+        if (add) s.add(name); else s.remove(name);
+        storeList(file); out(msg);
+    }
+
+    static void out(String s) { System.out.println("[" + java.time.LocalTime.now().withNano(0) + " INFO]: " + s); System.out.flush(); }
+
+    public static void main(String[] args) throws Exception {
+        Properties p = props;
+        File pf = new File("server.properties");
+        if (pf.exists()) try (Reader r = new FileReader(pf, StandardCharsets.UTF_8)) { p.load(r); }
+        int port = Integer.parseInt(p.getProperty("server-port", "25565"));
+        maxPlayers = Integer.parseInt(p.getProperty("max-players", "20"));
+        String level = p.getProperty("level-name", "world");
+        out("Starting minecraft server version 26.3 (fake) args=" + String.join(" ", args));
+        out("Loading properties; rcon=" + p.getProperty("enable-rcon") + " view-distance=" + p.getProperty("view-distance")
+            + " max-players=" + p.getProperty("max-players") + " difficulty=" + p.getProperty("difficulty") + " motd=" + p.getProperty("motd"));
+        storeProps();   // vanilla writes the (normalized) file back on startup
+        if (!new File("eula.txt").exists() || !Files.readString(Path.of("eula.txt")).contains("eula=true")) {
+            out("You need to agree to the EULA in order to run the server."); System.exit(1);
+        }
+        out("Preparing level \"" + level + "\"");
+        for (String d : new String[]{level + "/region", level + "_nether/DIM-1/region", level + "_the_end/DIM1/region"}) {
+            Files.createDirectories(Path.of(d));
+            Files.write(Path.of(d, "r.0.0.mca"), new byte[4096]);
+        }
+        Files.write(Path.of(level, "level.dat"), new byte[]{1, 2, 3});
+        Files.write(Path.of(level, "session.lock"), new byte[]{0});
+
+        ServerSocket ss = new ServerSocket();
+        ss.setReuseAddress(true);
+        ss.bind(new InetSocketAddress("127.0.0.1", port));
+        Thread slp = new Thread(() -> { while (true) { try (Socket c = ss.accept()) { ping(c); } catch (Exception e) { if (ss.isClosed()) return; } } });
+        slp.setDaemon(true); slp.start();
+        // a little CPU so the CPU tile has something to show
+        Thread busy = new Thread(() -> { long x = 0; while (true) { for (int i = 0; i < 2_000_000; i++) x += i ^ x; try { Thread.sleep(50); } catch (InterruptedException e) { return; } } });
+        busy.setDaemon(true); busy.start();
+        Thread.sleep(300);
+        out("Done (0.42s)! For help, type \"help\"");
+
+        BufferedReader in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
+        String line;
+        while ((line = in.readLine()) != null) {
+            line = line.trim();
+            if (line.equals("stop")) { out("Stopping the server"); out("Saving worlds"); ss.close(); System.exit(0); }
+            else if (line.equals("tps")) { System.out.println("[INFO]: \u001b[0;33;22mTPS from last 1m, 5m, 15m: \u001b[0;32;1m19.7, 20.0, 20.0\u001b[m"); System.out.flush(); }
+            else if (line.equals("list")) out("There are " + players.size() + " of a max of " + maxPlayers + " players online: " + String.join(", ", players));
+            else if (line.equals("save-off")) { saving = false; out("Automatic saving is now disabled"); }
+            else if (line.equals("save-on")) { saving = true; out("Automatic saving is now enabled"); }
+            else if (line.startsWith("save-all")) { out("Saving the game (this may take a moment!)"); Thread.sleep(200); out("Saved the game"); }
+            else if (line.startsWith("say ")) out("[Server] " + line.substring(4));
+            else if (line.startsWith("difficulty ")) out("The difficulty has been set to " + line.substring(11));
+            else if (line.startsWith("defaultgamemode ")) out("The default game mode is now " + line.substring(16));
+            else if (line.equals("whitelist on") || line.equals("whitelist off")) {
+                props.setProperty("white-list", String.valueOf(line.endsWith("on"))); storeProps();
+                out(line.endsWith("on") ? "Whitelist is now turned on" : "Whitelist is now turned off");
+            }
+            else if (line.startsWith("op ")) listCmd("ops.json", line.substring(3), true, "Made " + line.substring(3) + " a server operator");
+            else if (line.startsWith("deop ")) listCmd("ops.json", line.substring(5), false, "Made " + line.substring(5) + " no longer a server operator");
+            else if (line.startsWith("whitelist add ")) listCmd("whitelist.json", line.substring(14), true, "Added " + line.substring(14) + " to the whitelist");
+            else if (line.startsWith("whitelist remove ")) listCmd("whitelist.json", line.substring(17), false, "Removed " + line.substring(17) + " from the whitelist");
+            else if (line.startsWith("ban ")) { players.remove(line.substring(4)); listCmd("banned-players.json", line.substring(4), true, "Banned " + line.substring(4)); }
+            else if (line.startsWith("pardon ")) listCmd("banned-players.json", line.substring(7), false, "Unbanned " + line.substring(7));
+            else if (line.startsWith("kick ")) { players.remove(line.substring(5)); out("Kicked " + line.substring(5)); }
+            else if (line.startsWith("fake-join ")) { players.add(line.substring(10)); out(line.substring(10) + " joined the game"); }
+            else if (line.startsWith("fake-leave ")) { players.remove(line.substring(11)); out(line.substring(11) + " left the game"); }
+            else if (line.equals("fake-crash")) { out("Simulated crash"); Runtime.getRuntime().halt(3); }
+            else if (!line.isEmpty()) out("Unknown or incomplete command, see below for error");
+        }
+    }
+
+    static int readVarInt(DataInputStream in) throws IOException {
+        int v = 0, n = 0, b;
+        do { b = in.readUnsignedByte(); v |= (b & 0x7F) << (7 * n++); } while ((b & 0x80) != 0 && n < 5);
+        return v;
+    }
+
+    static void writeVarInt(ByteArrayOutputStream o, int v) {
+        while ((v & ~0x7F) != 0) { o.write((v & 0x7F) | 0x80); v >>>= 7; }
+        o.write(v);
+    }
+
+    static void ping(Socket c) throws IOException {
+        c.setSoTimeout(3000);
+        DataInputStream in = new DataInputStream(c.getInputStream());
+        OutputStream os = c.getOutputStream();
+        readVarInt(in); int id = readVarInt(in);                       // handshake
+        if (id != 0) return;
+        readVarInt(in); int hl = readVarInt(in); in.readFully(new byte[hl]); in.readUnsignedShort(); readVarInt(in);
+        readVarInt(in); readVarInt(in);                                // status request (len, id 0)
+        StringBuilder sample = new StringBuilder();
+        int i = 0;
+        for (String n : players) { if (i++ > 0) sample.append(','); sample.append("{\"name\":\"").append(n).append("\",\"id\":\"00000000-0000-0000-0000-00000000000").append(i).append("\"}"); }
+        String json = "{\"version\":{\"name\":\"Paper 26.3\",\"protocol\":999},\"players\":{\"max\":" + maxPlayers + ",\"online\":" + players.size()
+            + ",\"sample\":[" + sample + "]},\"description\":{\"text\":\"fake\"}}";
+        byte[] js = json.getBytes(StandardCharsets.UTF_8);
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        writeVarInt(body, 0); writeVarInt(body, js.length); body.write(js);
+        ByteArrayOutputStream pkt = new ByteArrayOutputStream();
+        writeVarInt(pkt, body.size()); body.writeTo(pkt);
+        os.write(pkt.toByteArray()); os.flush();
+    }
+}

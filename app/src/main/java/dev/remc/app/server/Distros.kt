@@ -38,6 +38,9 @@ object Distros {
         }
     }
 
+    /** Tests only: serve a fixture-backed distro instead of the network one (null restores the default). */
+    @Synchronized internal fun overrideForTests(t: ServerType, d: Distro?) { if (d == null) cache.remove(t) else cache[t] = d }
+
     /** Small time-based memo so the version screen doesn't refetch on every spinner change. */
     class Memo<T>(private val ttlMs: Long = 10 * 60_000, private val load: () -> T) {
         private var v: T? = null; private var at = 0L

@@ -1,7 +1,7 @@
 package dev.remc.app.server
 
 import android.content.Context
-import dev.remc.app.jre.JreManager
+import dev.remc.app.jre.JavaRuntime
 import java.io.File
 
 /** Puts the selected server software into an instance folder and builds its launch command. */
@@ -16,7 +16,7 @@ object Installer {
      * streams its output and returns the exit code — ServerManager provides it so "정지" can cancel an install.
      */
     fun install(
-        ctx: Context, inst: Instance, jre: JreManager, heapMb: Int, log: (String) -> Unit,
+        ctx: Context, inst: Instance, jre: JavaRuntime, heapMb: Int, log: (String) -> Unit,
         runProcess: (List<String>, File) -> Int,
     ): Instance {
         val type = inst.type ?: error("서버 종류가 설정되지 않았습니다")

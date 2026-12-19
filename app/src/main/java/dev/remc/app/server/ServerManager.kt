@@ -1,6 +1,7 @@
 package dev.remc.app.server
 
 import android.content.Context
+import dev.remc.app.jre.JavaRuntime
 import dev.remc.app.jre.JreManager
 import dev.remc.app.playit.PlayitManager
 import java.io.File
@@ -23,7 +24,7 @@ class ServerManager(private val context: Context) {
     @Volatile private var stopRequested = false
     @Volatile private var restartPending = false
     @Volatile private var tpsAskedAt = 0L
-    private val jre = JreManager(context)
+    private val jre: JavaRuntime = runtimeFactory(context)
 
     /** Set by ServerService: called when a server starts or stops (notification text, stop when nothing needs it). */
     @Volatile var onChange: (() -> Unit)? = null
@@ -67,6 +68,7 @@ class ServerManager(private val context: Context) {
             }
             if (stopRequested) return
             File(inst.dir, "eula.txt").writeText("# Accepted https://aka.ms/MinecraftEULA in ReMC\neula=true\n")
+            GameSettings.applyPending(inst.dir)   // edits saved while it was running (the old server may have overwritten them)
             Props.applyManaged(inst.dir, plan.properties + rconProperties())
             val l = Installer.launchSpec(inst)
             l.warnings.forEach { log("[remc] 주의: $it") }
@@ -85,7 +87,11 @@ class ServerManager(private val context: Context) {
                     }
                 }
             }, onLine = ::onServerLine)
-            log("[remc] 서버 프로세스 종료 (exit=$code)")
+            log(when {
+                stopRequested || restartPending -> "[remc] 서버가 꺼졌습니다"
+                code == 0 -> "[remc] 서버가 스스로 종료했습니다 (stop 명령 등)"
+                else -> "[remc] 서버가 비정상 종료했습니다 (exit=$code). 바로 위 로그의 오류(ERROR, Exception)를 확인하세요"
+            })
         } catch (e: Throwable) {
             log("[remc] 오류: ${e.message ?: e}")
         } finally {
@@ -138,6 +144,7 @@ class ServerManager(private val context: Context) {
     private fun gracefulStop(p: Process?) {
         p ?: return
         state = State.STOPPING
+        log("[remc] 서버를 끄는 중… (월드 저장)")
         thread(name = "server-stop") {
             runCatching { sendCommand("stop") }
             if (!p.waitFor(45, TimeUnit.SECONDS)) { log("[remc] 45초 안에 종료되지 않아 강제 종료합니다"); p.destroyForcibly() }
@@ -167,8 +174,14 @@ class ServerManager(private val context: Context) {
         private val ANSI = Regex("\u001B\\[[;\\d]*[A-Za-z]")
         private val TPS = Regex("TPS from last 1m, 5m, 15m: \\D*([\\d.]+)")
 
+        /** Replaced by host tests (plain `java` instead of the bundled JRE). */
+        @Volatile var runtimeFactory: (Context) -> JavaRuntime = { JreManager(it) }
+
         @Volatile private var inst: ServerManager? = null
         fun get(ctx: Context): ServerManager =
             inst ?: synchronized(this) { inst ?: ServerManager(ctx.applicationContext).also { inst = it } }
+
+        /** Tests only: forget the singleton (each Robolectric test has a fresh Application). */
+        internal fun resetForTests() { inst?.let { it.stopRequested = true; it.process?.destroyForcibly() }; inst = null }
     }
 }

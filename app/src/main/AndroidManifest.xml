@@ -23,6 +23,7 @@
         <activity android:name=".GuideActivity" android:exported="false" />
         <activity android:name=".ServersActivity" android:exported="false" />
         <activity android:name=".ServerEditActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".GameSettingsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".DashboardActivity"

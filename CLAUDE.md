@@ -59,13 +59,23 @@ Termux JDK 21 의 `libjli.so` 에는 `JAVA_HOME` 처리가 없고 `/proc/self/ex
 5. [x] ~~shadcn 대시보드~~ → 네이티브 `DashboardActivity` 로 대체 (설정 화면은 Step 7 과 함께)
 6. [~] playit 터널 연동 — `PlayitManager`/`PlayitApi`(claim 링크 승인 → 에이전트 키 저장 → `libplayitd.so` 실행 → `/agents/rundata` 폴링으로 주소 표시, minecraft-java 터널 없으면 `/tunnels/create` 자동 시도). **빌드만 검증, 실기기 미검증**
 7. [x] RAM 자동 튜닝(`Tuning`: 힙/view-distance/simulation-distance/max-players 티어, 사용자가 바꾼 server.properties 값은 보존) + 첫 실행 안내(`GuideActivity`: 배터리 최적화 제외, 발열/충전, 권장 인원). **빌드·로직 검증만, 화면 실기기 미검증**
-8. [~] **서버 종류·버전 선택 + 여러 서버 + 원격 제어 + 상태 대시보드** (아래 "Step 8" 절). 단위 테스트(실제 API 응답·설치기 출력 픽스처)·빌드·웹 패널 렌더링만 검증, **실기기 미검증**.
+8. [~] **서버 종류·버전 선택 + 여러 서버 + 원격 제어 + 상태 대시보드** (아래 "Step 8" 절). 호스트 테스트(아래 "호스트 테스트")로 앱 코드 전 경로 검증, **실기기 미검증**.
+9. [~] **게임 설정 간편 변경** (아래 "게임 설정" 절): server.properties 주요 항목 + 플레이어 관리(OP/화이트리스트/킥/차단), 폰·웹 모두. 호스트 테스트로 검증, **실기기 미검증**.
 
 ## 개발 환경 메모
 - Android SDK: `/opt/android-sdk` (platforms;android-35, build-tools;35.0.0). `local.properties` 의 `sdk.dir` 로 지정(커밋 금지).
 - 이 클라우드 샌드박스는 네트워크 허용 목록이 있어 `dl.google.com`, GitHub 릴리스/아티팩트 접근이 별도 설정 필요. 폰이 없어 **실행 검증은 사용자 폰에서만** 가능.
 - 전체 빌드: `./scripts/build-launcher.sh && ./scripts/build-playit.sh && ./scripts/fetch-termux-jre.sh && ./tools/build-probe.sh && gradle :app:assembleDebug` (NDK: `sdkmanager "ndk;27.0.12077973"`).
-- 샌드박스는 aarch64/bionic 실행 불가 → 런처/JVM 은 컴파일·패키징만 검증됨.
+- 샌드박스는 aarch64/bionic 실행 불가 → 런처/JVM 은 컴파일·패키징만 검증됨. 나머지 앱 코드는 "호스트 테스트" 로 검증.
+
+## 호스트 테스트 (`gradle :app:testDebugUnitTest`)
+폰 없이 앱 코드를 실제로 돌려 보는 장치. `-Premc.shots=<dir>` 로 화면 PNG 저장, `-Premc.live=true` 로 실제 네트워크 테스트(기본 건너뜀).
+- **Robolectric 4.18.1 (sdk 34)**: Activity·서비스 없이 `ServerManager`/`WebPanel`/화면을 JVM 에서 실행. 화면은 `@GraphicsMode(NATIVE)` 로 실제 렌더링 → `testing/Shots`(PNG, `click(text)` 는 클릭 리스너가 있는 조상까지 올라감, `allText()` 는 보이는 글자만).
+- **`jre/JavaRuntime` 경계**: `ServerManager.runtimeFactory` 를 테스트에서 `testing/HostJava`(호스트 `java`, `env -u JAVA_TOOL_OPTIONS -u _JAVA_OPTIONS` 로 "Picked up…" 제거)로 바꿈. 번들 JRE·런처만 빼고 실행 명령 조립부터 전부 실제 코드.
+- **가짜 마크 서버 `resources/fakemc/FakeMc.java.txt`**: 테스트 중 호스트 `javac` 로 컴파일(AGP 가 리소스의 `*.java` 를 빼므로 `.txt`). 콘솔 줄 형식, Server List Ping, `tps`(ANSI 코드 포함), save-off/save-all/save-on, whitelist on 때 server.properties 를 메모리 값으로 다시 쓰기(바닐라 동작), op/whitelist/ban JSON 파일, fake-join/crash 등.
+- **웹 패널 E2E**: `WebPanelTest.browserEndToEnd` 가 실제 Kotlin `WebPanel` 을 띄우고 `resources/e2e/web-panel.js`(node + Playwright, 없으면 건너뜀)로 로그인→시작→명령→게임 설정(오류 표시·접힌 그룹 펼침)→플레이어→재시작 적용→정지.
+- 테스트 JVM 은 `LC_ALL=C.UTF-8` 필수(한글 폴더 이름).
+- **live**: `LiveDistrosTest`(7종 실제 API → 기본 버전 선택 → 해시 검증 다운로드 → Main-Class 확인, 2026-12-19 전부 통과: Paper/Purpur 기본 26.3·Folia 26.3·바닐라/Fabric/Forge/NeoForge 26.4.1; NeoForge 설치기 Main-Class 는 `net.minecraftforge.installer.SimpleInstaller`). `LiveServerTest`(실제 Paper 를 호스트 Java 21 로 → SLP/TPS/RCON/백업/재시작 적용)는 **이 샌드박스 정책상 내려받은 jar 실행이 막혀 미실행** — 사람이 직접 돌려야 함.
 
 ## playit (Step 6) 설계 메모
 - 바이너리: GitHub 릴리스는 샌드박스에서 막혀 있고 소스 빌드가 F-Droid 에도 맞음 → `scripts/build-playit.sh` 가 **고정 커밋(bddcbed, v2.0.2)** 을 `--locked` 로 aarch64-linux-android 크로스 빌드(Rust+NDK clang, rustls/ring) → `libplayitd.so`(5.6MB, bionic 전용 의존성). 업스트림 Docker 모드와 동일하게 `playitd --secret=<키> --platform-docker` 로 헤드리스 실행, 로그는 stdout → 서버 콘솔에 `[playit]` 접두사. IPC 소켓/인증서 경로는 앱 데이터로 지정.
@@ -137,3 +147,15 @@ Termux JDK 21 의 `libjli.so` 에는 `JAVA_HOME` 처리가 없고 `/proc/self/ex
 - 웹 제어판이 같은 Wi-Fi PC 에서 열리는지(기기/공유기 격리 설정), RCON 접속.
 - `/proc/<pid>` 읽기 권한(자식 프로세스라 될 것으로 예상), 배터리 온도·thermal status 값.
 - 기존 `filesDir/server` → "기본 서버" 이동.
+
+## 게임 설정 (`server/GameSettings.kt`, `GameSettingsActivity`, 웹 `/api/settings`·`/api/players`)
+- 항목 모델 하나(`FIELDS`: key·한글 이름·종류 BOOL/INT/CHOICE/TEXT·범위·도움말·그룹·즉시 명령)를 폰 화면과 웹 폼이 같이 씀. 그룹 순서: 기본 → 접속 → (플레이어) → 월드(접힘) → 새 월드를 만들 때만(접힘). 검증 오류가 접힌 그룹 안이면 그룹을 펼치고 그 칸을 표시.
+- **실행 중 저장의 함정**: 바닐라/Paper 는 시작 시·`/whitelist on` 때 server.properties 를 메모리 값으로 통째로 다시 씀 → 실행 중 바꾼 값은 `remc-pending.properties` 에도 기록하고 다음 시작 직전(`ServerManager.launch` 의 `applyPending`)에 다시 적용. 난이도·기본 게임 모드·화이트리스트는 콘솔 명령으로 즉시 적용, 나머지는 "다시 시작해서 적용".
+- 사용자가 고친 키는 `Props.release` 로 ReMC 자동 관리(`.remc-tune`)에서 빠짐 → RAM 튜닝이 덮어쓰지 않음. 값 우선순위: pending > 파일 > 튜닝값 > 기본값.
+- server.properties 쓰기: 제자리 수정(주석·순서 보존), ASCII + `\uXXXX` 이스케이프(`:`/`=`/`#`/`!` 포함). `white-list=true` 면 `enforce-whitelist=true` 도.
+- 서버 포트는 25575(RCON)·8080(웹) 금지. 플레이어 이름 `^[A-Za-z0-9_]{1,16}$` 만 명령으로 보냄(명령 주입 방지). 플레이어 목록은 ops/whitelist/banned-players.json + SLP 접속자.
+- 첫 설치: 서버가 없을 때 [시작] = Paper 권장 버전으로 "기본 서버" 만들고 바로 켬(원탭).
+
+### 실기기 미검증 (게임 설정)
+- 실제 Paper/Fabric/Forge 의 명령 응답·파일 재작성 타이밍(가짜 서버로만 확인), online-mode 에서 op/whitelist add 가 Mojang 조회 실패 시 메시지.
+

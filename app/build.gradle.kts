@@ -31,7 +31,18 @@ android {
         }
     }
 
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true   // Robolectric needs merged resources/assets (themes, web panel files)
+        unitTests.all {
+            it.maxHeapSize = "2g"
+            it.environment("LC_ALL", "C.UTF-8")   // Android file names are UTF-8; a POSIX-locale JVM would turn 한글 into ??
+            // -Premc.live=true runs the tests that call the real download APIs (network); -Premc.shots=<dir> saves screenshots
+            it.systemProperty("remc.live", (project.findProperty("remc.live") ?: "false").toString())
+            it.systemProperty("remc.shots", (project.findProperty("remc.shots") ?: "").toString())
+            it.testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; showStandardStreams = false }
+        }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -44,4 +55,5 @@ dependencies {
     // No runtime deps: native Views + a tiny built-in HTTP server for the LAN panel.
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")   // real org.json for JVM unit tests (android.jar only has stubs)
+    testImplementation("org.robolectric:robolectric:4.18.1")   // host tests of the real Android code (lifecycle, web panel, screens)
 }
