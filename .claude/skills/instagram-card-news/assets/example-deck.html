@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>ReMC 카드 뉴스 (예시)</title>
+<!-- Worked example (the ReMC app deck). Copy, then replace ALL text: nothing here applies to another project. -->
+<link rel="stylesheet" href="cards.css">
+<style>:root { --brand: #257de0; --brand-on-dark: #4596ee; }</style>
+</head>
+<body>
+
+<!-- 01 · pattern: cover (dark) — chips, h1 with one <em> word, .lead, phone peeking from the bottom right, swipe hint -->
+<section class="slide dark" id="s1">
+  <div class="top"><div class="brand"><i></i>ReMC</div><div class="num">01 / 08</div></div>
+  <div class="content" style="top: 196px">
+    <div class="chips"><span class="chip">안드로이드 앱</span><span class="chip">무료</span><span class="chip on">베타</span></div>
+    <h1>서랍 속 폰이<br>마인크래프트<br><em>서버</em>가 됩니다</h1>
+    <p class="lead">설치하고 버튼 한 번.<br>친구들과 노는 자바판 서버를<br>폰 하나로 엽니다.</p>
+  </div>
+  <div class="phone" data-bleed style="right: 60px; top: 905px;">
+    <div class="screen">
+      <div class="cam"></div>
+      <div class="ah"><div><b>친구들 서버</b><small>Paper 26.3 · 빌드 #41</small></div><div class="st"><i></i>실행 중</div></div>
+      <div class="btns"><div class="btn off">시작</div><div class="btn">정지</div><div class="btn">재시작</div></div>
+      <div class="mc"><b>접속 주소</b><div class="line">같은 Wi-Fi: <code>192.168.0.12:25565</code></div></div>
+      <div class="tiles">
+        <div class="tile"><small>접속자</small><b>3 / 8</b><span>Alex, Steve, minji</span></div>
+        <div class="tile"><small>TPS (초당 틱)</small><b>20.0</b><span>정상</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="handle hint">옆으로 넘겨보세요 →</div>
+  <div class="handle">@surdo.dev</div>
+</section>
+
+<!-- 02 · pattern: problem — .label, h2, numbered .rows, .punch conclusion -->
+<section class="slide" id="s2">
+  <div class="top"><div class="brand"><i></i>ReMC</div><div class="num">02 / 08</div></div>
+  <div class="content">
+    <div class="label">왜 폰인가요?</div>
+    <h2>서버 하나 열기,<br>생각보다 번거롭죠</h2>
+    <div class="rows">
+      <div><b>01</b>호스팅은 매달 요금이 나가고</div>
+      <div><b>02</b>PC를 하루 종일 켜두긴 부담되고</div>
+      <div><b>03</b>자바 설치에 포트 설정까지</div>
+    </div>
+    <div class="punch">
+      <div class="bar"></div>
+      <p>서랍 속에 잠든 폰이면<br>충분합니다.</p>
+      <small>전기는 적게 쓰고, 화면을 꺼도 서버는 계속 돌아가요.</small>
+    </div>
+  </div>
+  <div class="handle">@surdo.dev</div>
+</section>
+
+<!-- 03 · pattern: steps — .steps with .n / h3 / one-line p; .key for a button name -->
+<section class="slide" id="s3">
+  <div class="top"><div class="brand"><i></i>ReMC</div><div class="num">03 / 08</div></div>
+  <div class="content">
+    <div class="label">사용법</div>
+    <h2>버튼 한 번이면<br>서버가 열립니다</h2>
+    <div class="steps">
+      <div class="step"><div class="n">1</div><div><h3>앱 설치</h3><p>APK를 받아 설치. 자바는 앱에 들어 있어요.</p></div></div>
+      <div class="step"><div class="n">2</div><div><h3><span class="key">시작</span> 누르기</h3><p>최신 안정 버전 서버를 알아서 받아 켭니다.</p></div></div>
+      <div class="step"><div class="n">3</div><div><h3>주소 보내기</h3><p>화면의 접속 주소를 친구에게 보내면 끝.</p></div></div>
+    </div>
+  </div>
+  <div class="handle">@surdo.dev</div>
+</section>
+
+<!-- 04 · pattern: feature + phone mock — h2, .side list on the left, .phone[data-bleed] on the right (drawn from the real app UI) -->
+<section class="slide" id="s4">
+  <div class="top"><div class="brand"><i></i>ReMC</div><div class="num">04 / 08</div></div>
+  <div class="content">
+    <div class="label">상태 대시보드</div>
+    <h2>서버 상태를<br>한눈에</h2>
+  </div>
+  <div class="side" style="top: 580px;">
+    <div>접속자<small>누가 들어와 있는지</small></div>
+    <div>TPS<small>서버가 버벅이는지</small></div>
+    <div>CPU · 메모리<small>최근 15분 그래프</small></div>
+    <div>폰 온도 · 배터리<small>발열이 심하면 경고</small></div>
+  </div>
+  <div class="phone" data-bleed style="right: 72px; top: 500px;">
+    <div class="screen">
+      <div class="cam"></div>
+      <div class="ah"><div><b>친구들 서버</b><small>Paper 26.3 · 빌드 #41</small></div><div class="st"><i></i>실행 중</div></div>
+      <div class="btns"><div class="btn off">시작</div><div class="btn">정지</div><div class="btn">재시작</div></div>
+      <div class="mc"><b>접속 주소</b><div class="line">같은 Wi-Fi: <code>192.168.0.12:25565</code></div><div class="line">외부: playit.gg 연결됨</div></div>
+      <div class="tiles">
+        <div class="tile"><small>접속자</small><b>3 / 8</b><span>Alex, Steve, minji</span>
+          <svg viewBox="0 0 180 40" preserveAspectRatio="none"><polyline fill="none" stroke="currentColor" stroke-width="2.5" points="0,34 22,34 44,26 66,26 88,26 110,18 132,18 154,10 176,10"/><circle cx="176" cy="10" r="4" fill="currentColor"/></svg></div>
+        <div class="tile"><small>TPS (초당 틱)</small><b>20.0</b><span>정상</span>
+          <svg viewBox="0 0 180 40" preserveAspectRatio="none"><polyline fill="none" stroke="currentColor" stroke-width="2.5" points="0,8 22,8 44,9 66,8 88,12 110,8 132,8 154,9 176,8"/><circle cx="176" cy="8" r="4" fill="currentColor"/></svg></div>
+        <div class="tile"><small>CPU 사용률</small><b>18%</b><span>폰 전체 8코어 기준</span>
+          <svg viewBox="0 0 180 40" preserveAspectRatio="none"><polyline fill="none" stroke="currentColor" stroke-width="2.5" points="0,30 18,22 36,27 54,18 72,24 90,14 108,22 126,19 144,26 162,20 176,23"/><circle cx="176" cy="23" r="4" fill="currentColor"/></svg></div>
+        <div class="tile"><small>서버 메모리</small><b>1.2GB</b><span>자바 힙 최대 2.0GB</span>
+          <svg viewBox="0 0 180 40" preserveAspectRatio="none"><polyline fill="none" stroke="currentColor" stroke-width="2.5" points="0,30 22,26 44,24 66,22 88,21 110,19 132,18 154,17 176,16"/><circle cx="176" cy="16" r="4" fill="currentColor"/></svg></div>
+        <div class="tile"><small>폰 온도</small><b>36°C</b><span>발열: 정상</span></div>
+        <div class="tile"><small>배터리</small><b>100%</b><span>충전 중</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="handle">@surdo.dev</div>
+</section>
+
+<!-- 05 · pattern: options grid — 2-column .grid of .type cards (fixed height: keep descriptions to one line), last one .more -->
+<section class="slide" id="s5">
+  <div class="top"><div class="brand"><i></i>ReMC</div><div class="num">05 / 08</div></div>
+  <div class="content">
+    <div class="label">서버 종류</div>
+    <h2>원하는 서버로<br>골라서</h2>
+    <div class="grid">
+      <div class="type"><b>Paper <span>기본</span></b><p>플러그인 서버, 가볍고 무난</p></div>
+      <div class="type"><b>Purpur</b><p>Paper + 더 많은 설정</p></div>
+      <div class="type"><b>Folia</b><p>여러 코어를 쓰는 Paper</p></div>
+      <div class="type"><b>Fabric</b><p>가벼운 모드 로더</p></div>
+      <div class="type"><b>Forge</b><p>큰 모드팩용</p></div>
+      <div class="type"><b>NeoForge</b><p>Forge에서 갈라진 모드 로더</p></div>
+      <div class="type"><b>바닐라</b><p>모장 공식 서버 그대로</p></div>
+      <div class="type more"><p>버전 선택 · 서버 여러 개<br>바꿀 땐 자동 백업</p></div>
+    </div>
+  </div>
+  <div class="handle">@surdo.dev</div>
+</section>
+
+<!-- 06 · pattern: feature + phone mock (settings screen) — .set-row with .sel / .tog / .numbox, .pl list items -->
+<section class="slide" id="s6">
+  <div class="top"><div class="brand"><i></i>ReMC</div><div class="num">06 / 08</div></div>
+  <div class="content">
+    <div class="label">게임 설정</div>
+    <h2>설정은 스위치로,<br>명령어 없이</h2>
+  </div>
+  <div class="side" style="top: 580px;">
+    <div>난이도 · 게임 모드<small>켜진 채로 바로 적용</small></div>
+    <div>최대 인원 · PvP<small>저장 후 다시 시작</small></div>
+    <div>화이트리스트<small>아는 사람만 들어오게</small></div>
+    <div>플레이어 관리<small>관리자 · 내보내기 · 차단</small></div>
+  </div>
+  <div class="phone" data-bleed style="right: 72px; top: 500px;">
+    <div class="screen">
+      <div class="cam"></div>
+      <div class="ah"><div><b>게임 설정</b><small>친구들 서버 · Paper 26.3</small></div></div>
+      <div class="mc" style="margin-top: 20px;"><b>기본</b>
+        <div class="set-row">게임 모드<span class="sel">서바이벌</span></div>
+        <div class="set-row">난이도<span class="sel">보통</span></div>
+        <div class="set-row">PvP<span class="tog on"></span></div>
+        <div class="set-row">최대 인원<span class="numbox">8</span></div>
+      </div>
+      <div class="mc"><b>접속</b>
+        <div class="set-row">화이트리스트<span class="tog"></span></div>
+      </div>
+      <div class="mc"><b>플레이어</b>
+        <div class="line" style="margin: 0 0 4px;">지금 접속 중</div>
+        <div class="pl">Alex<span>›</span></div>
+        <div class="pl">Steve<span>›</span></div>
+        <div class="pl">minji<span>›</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="handle">@surdo.dev</div>
+</section>
+
+<!-- 07 · pattern: flow diagram — .flow with 3 .node and 2 .wire, .note with a <small> condition, .feat label rows -->
+<section class="slide" id="s7">
+  <div class="top"><div class="brand"><i></i>ReMC</div><div class="num">07 / 08</div></div>
+  <div class="content">
+    <div class="label">외부 접속 · 원격 제어</div>
+    <h2>멀리 사는 친구도<br>들어올 수 있게</h2>
+    <div class="flow">
+      <div class="node"><div class="box">내 폰</div><small>ReMC</small></div>
+      <div class="wire"></div>
+      <div class="node"><div class="box acc">playit.gg</div><small>터널</small></div>
+      <div class="wire"></div>
+      <div class="node"><div class="box">친구</div><small>어디서든</small></div>
+    </div>
+    <p class="note">playit.gg를 연결하면 공유기 포트포워딩 없이<br>외부 접속 주소가 생겨요.<small>* 무료 playit.gg 계정이 필요해요</small></p>
+    <div class="feat">
+      <div><b>웹 제어판</b><p>같은 Wi-Fi의 PC 브라우저에서<br>켜고 끄고, 설정까지. 비밀번호 보호.</p></div>
+      <div><b>RCON</b><p>마인크래프트 표준 원격 콘솔도 지원해요.</p></div>
+    </div>
+  </div>
+  <div class="handle">@surdo.dev</div>
+</section>
+
+<!-- 08 · pattern: call to action (dark) — h2, .url (.big link + .gh), .req requirement rows, .legal disclaimer -->
+<section class="slide dark" id="s8">
+  <div class="top"><div class="brand"><i></i>ReMC</div><div class="num">08 / 08</div></div>
+  <div class="content">
+    <div class="label">다운로드</div>
+    <h2>지금 받아보세요</h2>
+    <div class="url">
+      <div class="big">remc.surdo.dev</div>
+      <div class="gh"><span>GitHub</span>github.com/go12rani/ReMC</div>
+    </div>
+    <div class="req">
+      <div><b>기기</b><span>안드로이드 10 이상 · 64비트(arm64)</span></div>
+      <div><b>게임</b><span>마인크래프트 자바판 (베드락 미지원)</span></div>
+      <div><b>권장 인원</b><span>RAM 4GB 폰 3~5명 · 8GB 폰 8~12명</span></div>
+      <div><b>추천</b><span>충전기와 Wi-Fi에 연결해 두기</span></div>
+    </div>
+  </div>
+  <p class="legal">Minecraft는 Mojang Studios의 상표입니다. ReMC는 Mojang·Microsoft와 관련 없는 비공식 앱입니다.</p>
+  <div class="handle">@surdo.dev</div>
+</section>
+
+</body>
+</html>

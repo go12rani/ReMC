@@ -1,0 +1,143 @@
+/* Instagram card news — 1080x1350 (4:5) slides. Copy next to the deck's HTML together with fonts/.
+   Palette: black / white / gray + ONE brand color. Set the brand per deck:
+     <style>:root { --brand: #257de0; --brand-on-dark: #4596ee; }</style>
+   (--brand-on-dark: the same hue a little lighter, for text on the dark slides.) */
+
+@font-face { font-family: "Pretendard"; font-weight: 400; src: url(fonts/Pretendard-Regular.woff2) format("woff2"); }
+@font-face { font-family: "Pretendard"; font-weight: 500; src: url(fonts/Pretendard-Medium.woff2) format("woff2"); }
+@font-face { font-family: "Pretendard"; font-weight: 600; src: url(fonts/Pretendard-SemiBold.woff2) format("woff2"); }
+@font-face { font-family: "Pretendard"; font-weight: 700; src: url(fonts/Pretendard-Bold.woff2) format("woff2"); }
+@font-face { font-family: "Pretendard"; font-weight: 800; src: url(fonts/Pretendard-ExtraBold.woff2) format("woff2"); }
+
+:root { --brand: #257de0; --brand-on-dark: #4596ee; }
+.slide {
+  --paper: #f4f3ef; --card: #ffffff; --ink: #141414; --ink2: #55544f; --ink3: #95938d; --line: #dcdad3;
+  --accent: var(--brand);
+}
+.slide.dark {
+  --paper: #141414; --card: #1e1e1d; --ink: #f4f3ef; --ink2: #b9b7b0; --ink3: #7d7b76; --line: #33332f;
+  --accent: var(--brand-on-dark);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #888; font-family: "Pretendard", sans-serif; display: grid; gap: 40px; padding: 40px; justify-content: center; }
+.slide {
+  width: 1080px; height: 1350px; position: relative; overflow: hidden;
+  background: var(--paper); color: var(--ink); padding: 0 92px;
+  word-break: keep-all; font-feature-settings: "tnum";
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---- frame (every slide): brand + page number on top, account handle at the bottom ---- */
+.top { position: absolute; left: 92px; right: 92px; top: 72px; display: flex; justify-content: space-between; align-items: center; }
+.brand { font-size: 32px; font-weight: 800; letter-spacing: -0.02em; display: flex; align-items: center; gap: 12px; }
+.brand i { width: 26px; height: 26px; border-radius: 7px; background: var(--accent); display: block; }
+.num { font-size: 26px; font-weight: 600; color: var(--ink3); }
+.handle { position: absolute; left: 92px; bottom: 70px; font-size: 26px; font-weight: 600; color: var(--ink2); }
+.handle.hint { bottom: 128px; color: var(--ink3); font-weight: 500; }   /* "옆으로 넘겨보세요 →" on the cover */
+.content { position: absolute; left: 92px; right: 92px; top: 200px; }
+
+/* ---- type ---- */
+.label { font-size: 28px; font-weight: 700; color: var(--accent); margin-bottom: 26px; }
+h1 { font-size: 120px; line-height: 1.12; font-weight: 800; letter-spacing: -0.045em; }
+h2 { font-size: 92px; line-height: 1.16; font-weight: 800; letter-spacing: -0.04em; }
+em { font-style: normal; color: var(--accent); }
+.lead { font-size: 38px; line-height: 1.5; font-weight: 500; color: var(--ink2); margin-top: 36px; letter-spacing: -0.01em; }
+.chips { display: flex; gap: 12px; margin-bottom: 40px; }
+.chip { font-size: 25px; font-weight: 600; color: var(--ink2); border: 2px solid var(--line); border-radius: 999px; padding: 8px 20px; }
+.chip.on { color: var(--accent); border-color: var(--accent); }
+
+/* ---- numbered rows (problem list) + punch line ---- */
+.rows { margin-top: 64px; border-top: 2px solid var(--line); }
+.rows > div { display: flex; gap: 28px; align-items: baseline; padding: 30px 0; border-bottom: 2px solid var(--line); font-size: 40px; font-weight: 600; letter-spacing: -0.02em; }
+.rows b { font-size: 26px; font-weight: 700; color: var(--ink3); width: 40px; flex: none; }
+.punch { margin-top: 72px; }
+.punch .bar { width: 72px; height: 8px; background: var(--accent); border-radius: 4px; margin-bottom: 28px; }
+.punch p { font-size: 58px; line-height: 1.25; font-weight: 800; letter-spacing: -0.035em; }
+.punch small { display: block; font-size: 32px; line-height: 1.5; font-weight: 500; color: var(--ink2); margin-top: 20px; letter-spacing: -0.01em; }
+
+/* ---- steps ---- */
+.steps { margin-top: 60px; }
+.step { display: grid; grid-template-columns: 110px 1fr; padding: 36px 0; border-top: 2px solid var(--line); }
+.step:last-child { border-bottom: 2px solid var(--line); }
+.step .n { font-size: 76px; font-weight: 800; color: var(--accent); line-height: 1; letter-spacing: -0.04em; }
+.step h3 { font-size: 46px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.2; }
+.step p { font-size: 32px; line-height: 1.5; font-weight: 500; color: var(--ink2); margin-top: 10px; }
+.key { display: inline-block; font-size: 36px; font-weight: 700; color: #fff; background: var(--accent); border-radius: 14px; padding: 2px 22px 4px; vertical-align: 4px; }
+
+/* ---- side list (left column next to a phone mock); set top inline, e.g. style="top: 580px" ---- */
+.side { position: absolute; left: 92px; width: 380px; }
+.side div { padding: 24px 0; border-bottom: 2px solid var(--line); font-size: 34px; font-weight: 700; letter-spacing: -0.02em; }
+.side div:first-child { border-top: 2px solid var(--line); }
+.side small { display: block; font-size: 25px; font-weight: 500; color: var(--ink3); margin-top: 6px; letter-spacing: 0; }
+
+/* ---- 2-column card grid (options / types / plans) ---- */
+.grid { margin-top: 52px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.type { background: var(--card); border: 2px solid var(--line); border-radius: 26px; padding: 20px 28px; min-height: 136px; }
+.type b { font-size: 40px; font-weight: 800; letter-spacing: -0.03em; display: flex; align-items: center; gap: 12px; }
+.type b span { font-size: 21px; font-weight: 700; color: var(--accent); border: 2px solid var(--accent); border-radius: 999px; padding: 2px 12px; letter-spacing: 0; }
+.type p { font-size: 25px; line-height: 1.45; font-weight: 500; color: var(--ink2); margin-top: 8px; }
+.type.more { background: transparent; border-style: dashed; display: flex; flex-direction: column; justify-content: center; }
+.type.more p { color: var(--ink); font-weight: 600; font-size: 27px; margin: 0; }
+
+/* ---- 3-node flow diagram + label/description rows ---- */
+.flow { margin-top: 60px; display: flex; align-items: center; }
+.node { flex: none; text-align: center; }
+.node .box { width: 190px; height: 150px; border-radius: 30px; border: 3px solid var(--ink); display: grid; place-items: center; font-size: 30px; font-weight: 800; letter-spacing: -0.02em; background: var(--card); }
+.node .box.acc { border-color: var(--accent); color: var(--accent); }
+.node small { display: block; font-size: 24px; font-weight: 600; color: var(--ink3); margin-top: 14px; }
+.wire { flex: 1; height: 3px; background: var(--ink); position: relative; margin: 0 -2px; top: -22px; }
+.wire::after { content: ""; position: absolute; left: 50%; top: -7px; width: 17px; height: 17px; border-radius: 50%; background: var(--accent); transform: translateX(-50%); }
+.note { font-size: 32px; line-height: 1.5; font-weight: 500; color: var(--ink2); margin-top: 34px; }
+.note small { display: block; font-size: 25px; color: var(--ink3); margin-top: 8px; }
+.feat { margin-top: 44px; border-top: 2px solid var(--line); }
+.feat > div { display: grid; grid-template-columns: 220px 1fr; padding: 24px 0; border-bottom: 2px solid var(--line); }
+.feat b { font-size: 36px; font-weight: 800; letter-spacing: -0.02em; }
+.feat p { font-size: 30px; line-height: 1.5; font-weight: 500; color: var(--ink2); }
+
+/* ---- call to action (last slide) ---- */
+.url { margin-top: 56px; }
+.url .big { font-size: 76px; font-weight: 800; letter-spacing: -0.035em; color: var(--accent); }
+.url .gh { font-size: 34px; font-weight: 600; color: var(--ink2); margin-top: 14px; display: flex; align-items: center; gap: 14px; }
+.url .gh span { font-size: 22px; font-weight: 700; border: 2px solid var(--line); border-radius: 8px; padding: 2px 10px; color: var(--ink3); }
+.req { margin-top: 64px; border-top: 2px solid var(--line); }
+.req > div { display: grid; grid-template-columns: 190px 1fr; padding: 24px 0; border-bottom: 2px solid var(--line); font-size: 30px; line-height: 1.45; }
+.req b { font-weight: 700; color: var(--ink3); font-size: 27px; padding-top: 2px; }
+.req span { font-weight: 600; }
+.legal { position: absolute; left: 92px; right: 92px; bottom: 124px; font-size: 21px; line-height: 1.5; color: var(--ink3); font-weight: 500; }
+
+/* ---- phone mock: a drawn app screen. Put data-bleed on .phone so the layout check lets it run off the edge.
+   Only the top ~830px of the screen shows when the phone starts at top: 500px. ---- */
+.phone { position: absolute; width: 500px; height: 1040px; border-radius: 70px; background: #141414; padding: 14px; box-shadow: 0 40px 80px rgba(0,0,0,.14); }
+.dark .phone { background: #3a3a37; box-shadow: none; }
+.screen { position: relative; width: 100%; height: 100%; border-radius: 57px; background: #f7f7f5; overflow: hidden; padding: 64px 26px 0; color: #141414; font-feature-settings: "tnum"; --accent: var(--brand); }
+.screen .cam { width: 22px; height: 22px; border-radius: 50%; background: #141414; margin: -44px auto 22px; }
+.ah { display: flex; justify-content: space-between; align-items: flex-start; }          /* app header: <b>title</b><small>subtitle</small> */
+.ah b { font-size: 33px; font-weight: 800; letter-spacing: -0.03em; display: block; }
+.ah small { font-size: 19px; color: #77766f; font-weight: 500; }
+.st { font-size: 20px; font-weight: 600; display: flex; align-items: center; gap: 8px; margin-top: 8px; }   /* status: <i></i>실행 중 */
+.st i { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); }
+.btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 22px; }
+.btn { font-size: 20px; font-weight: 600; text-align: center; padding: 12px 0; border-radius: 12px; background: #e4e3df; }
+.btn.off { color: #b0aea8; background: #efeeea; }
+.btn.pri { color: #fff; background: var(--accent); }
+.mc { background: #fff; border: 1.5px solid #e2e0da; border-radius: 22px; padding: 18px 20px; margin-top: 14px; }   /* card: <b>title</b> + .line / .set-row / .pl */
+.mc > b { font-size: 21px; font-weight: 700; display: block; margin-bottom: 8px; }
+.mc .line { font-size: 18px; color: #55544f; font-weight: 500; margin-top: 4px; }
+.mc code { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 18px; color: #141414; font-weight: 600; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+.tile { background: #fff; border: 1.5px solid #e2e0da; border-radius: 22px; padding: 16px 18px 14px; }   /* <small>label</small><b>value</b><span>sub</span><svg sparkline> */
+.tile small { font-size: 16px; color: #77766f; font-weight: 500; display: block; }
+.tile b { font-size: 34px; font-weight: 800; letter-spacing: -0.03em; display: block; margin-top: 2px; }
+.tile span { font-size: 15px; color: #77766f; font-weight: 500; display: block; }
+.tile svg { display: block; margin-top: 8px; width: 100%; height: 40px; color: var(--accent); }
+.set-row { display: flex; justify-content: space-between; align-items: center; padding: 13px 0; font-size: 20px; font-weight: 600; border-bottom: 1.5px solid #efeee9; }
+.set-row:last-child { border-bottom: 0; }
+.sel { font-size: 19px; font-weight: 600; color: #141414; display: flex; gap: 10px; align-items: center; }   /* dropdown value */
+.sel::after { content: ""; border: 7px solid transparent; border-top: 8px solid #77766f; margin-top: 8px; }
+.tog { width: 52px; height: 30px; border-radius: 15px; background: #d7d5cf; position: relative; }   /* switch; .tog.on = on */
+.tog::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.tog.on { background: var(--accent); }
+.tog.on::after { left: 25px; }
+.numbox { font-size: 20px; font-weight: 700; border-bottom: 2px solid #141414; width: 64px; text-align: right; padding-bottom: 2px; }
+.pl { display: flex; justify-content: space-between; font-size: 21px; font-weight: 600; color: var(--accent); padding: 10px 0; }   /* tappable list item: name<span>›</span> */
+.pl span { color: #b0aea8; }
