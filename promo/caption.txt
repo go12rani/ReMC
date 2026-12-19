@@ -8,8 +8,7 @@ ReMC는 안 쓰는 폰을 마인크래프트 자바판 서버로 만들어 주�
 · 난이도 · 게임 모드 · 화이트리스트를 스위치로
 · playit.gg 연결로 외부 접속 (무료 playit.gg 계정 필요)
 
-다운로드 👉 remc.surdo.dev (프로필 링크)
-GitHub 👉 github.com/go12rani/ReMC
+다운로드 👉 github.com/go12rani/ReMC (프로필 링크)
 
 지금은 베타예요. 써보고 불편한 점은 댓글이나 DM으로 알려주세요.
 
