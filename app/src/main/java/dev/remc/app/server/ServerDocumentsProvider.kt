@@ -13,12 +13,13 @@ import java.io.File
 import java.io.FileNotFoundException
 
 /**
- * Exposes filesDir/server (worlds, plugins, server.properties, logs) to the system file picker / Files app,
+ * Exposes filesDir/remc (servers/<name>: worlds, plugins/mods, server.properties, logs; backups/ 의 zip) to the system file picker / Files app,
  * so users can browse, copy, edit and delete server files without root. Document ID: "root" for the server dir, "root/<relative path>" below it
  * (an EMPTY id is invalid: the Files app cannot build a document URI from it and shows "Can't load content").
  */
 class ServerDocumentsProvider : DocumentsProvider() {
-    private val base: File by lazy { File(context!!.filesDir, "server").apply { mkdirs() }.canonicalFile }
+    // servers/<name>/… and backups/*.zip (see Instances); migrating the pre-multi-server layout happens on first access
+    private val base: File by lazy { Instances.list(context!!); Instances.root(context!!).apply { mkdirs() }.canonicalFile }
 
     override fun onCreate() = true
 
@@ -39,7 +40,7 @@ class ServerDocumentsProvider : DocumentsProvider() {
             add(Root.COLUMN_ROOT_ID, ROOT_ID)
             add(Root.COLUMN_DOCUMENT_ID, ROOT_DOC)
             add(Root.COLUMN_TITLE, "ReMC 서버 파일")
-            add(Root.COLUMN_SUMMARY, "월드, 플러그인, server.properties")
+            add(Root.COLUMN_SUMMARY, "서버 폴더(월드·플러그인·모드), 백업")
             add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD)
             add(Root.COLUMN_ICON, R.drawable.ic_launcher)
             add(Root.COLUMN_MIME_TYPES, "*/*")
@@ -68,7 +69,7 @@ class ServerDocumentsProvider : DocumentsProvider() {
         flags = flags or if (f.isDirectory) Document.FLAG_DIR_SUPPORTS_CREATE else Document.FLAG_SUPPORTS_WRITE
         c.newRow().apply {
             add(Document.COLUMN_DOCUMENT_ID, idOf(f))
-            add(Document.COLUMN_DISPLAY_NAME, if (f == base) "server" else f.name)
+            add(Document.COLUMN_DISPLAY_NAME, if (f == base) "ReMC" else f.name)
             add(Document.COLUMN_SIZE, if (f.isFile) f.length() else null)
             add(Document.COLUMN_MIME_TYPE, mimeOf(f))
             add(Document.COLUMN_LAST_MODIFIED, f.lastModified())

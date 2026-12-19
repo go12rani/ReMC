@@ -1,98 +1,172 @@
 package dev.remc.app.server
 
-import android.app.ActivityManager
 import android.content.Context
 import dev.remc.app.jre.JreManager
+import dev.remc.app.playit.PlayitManager
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 enum class State { STOPPED, PREPARING, STARTING, RUNNING, STOPPING }
 
-/** Single owner of the Minecraft server child process. UI-agnostic: the HTTP API and the service call this. */
+/**
+ * Single owner of the Minecraft server child process (one server at a time). UI-agnostic: the native dashboard and
+ * the LAN web panel both call this.
+ */
 class ServerManager(private val context: Context) {
     val console = ConsoleBuffer()
+    val metrics = Metrics(context)
     @Volatile var state = State.STOPPED; private set
+    /** Instance being prepared / run; null when stopped. */
+    @Volatile var current: Instance? = null; private set
     @Volatile private var process: Process? = null
-
-    val serverDir = File(context.filesDir, "server").apply { mkdirs() }
-    private val paperJar get() = File(serverDir, "paper.jar")
+    @Volatile private var stopRequested = false
+    @Volatile private var restartPending = false
+    @Volatile private var tpsAskedAt = 0L
     private val jre = JreManager(context)
+
+    /** Set by ServerService: called when a server starts or stops (notification text, stop when nothing needs it). */
+    @Volatile var onChange: (() -> Unit)? = null
 
     fun log(s: String) = console.add(s)
 
-    /** Set by ServerService so it can stop itself (and release wake locks) when the server process is gone. */
-    @Volatile var onStopped: (() -> Unit)? = null
-
-    // ---- EULA: only ever written after an explicit user action (POST /api/eula) ----
-    fun eulaAccepted(): Boolean =
-        File(serverDir, "eula.txt").takeIf { it.exists() }?.readLines()?.any { it.trim() == "eula=true" } == true
-
-    fun acceptEula() {
-        File(serverDir, "eula.txt").writeText(
-            "# User accepted https://aka.ms/MinecraftEULA via remc\neula=true\n")
-    }
-
-    fun paperVersion(): String? = File(serverDir, "paper.version").takeIf { it.exists() }?.readText()
-
-    @Synchronized fun start(): String? {
-        if (state != State.STOPPED) return "이미 실행 중 (${state})"
-        if (!eulaAccepted()) return "EULA 동의가 필요합니다"
+    @Synchronized fun start(inst: Instance? = Instances.active(context)): String? {
+        if (state != State.STOPPED) return "이미 실행 중입니다 ($state)"
+        if (inst == null) return "서버가 없습니다. 먼저 서버를 만드세요"
+        if (!inst.configured) return "'${inst.name}' 의 서버 종류와 버전을 먼저 정하세요"
+        if (!Settings.eula(context)) return "EULA 동의가 필요합니다"
         if (!jre.isBundled()) return "JRE가 APK에 없습니다"
-        state = State.PREPARING
-        thread(name = "server-launch") { launch() }
+        current = inst; state = State.PREPARING; stopRequested = false
+        metrics.reset()
+        thread(name = "server-launch") { launch(inst) }
+        onChange?.invoke()
         return null
     }
 
-    private fun launch() {
+    /** Runs [cmd] in [dir] as the tracked child process (so stop() can cancel it); streams output to [onLine]. */
+    private fun runProcess(cmd: List<String>, dir: File, onStart: (Process) -> Unit = {}, onLine: (String) -> Unit = { log(it) }): Int {
+        if (stopRequested) error("취소됨")
+        val pb = ProcessBuilder(cmd).directory(dir).redirectErrorStream(true)
+        pb.environment().putAll(jre.environment())
+        val p = pb.start(); process = p
+        onStart(p)
+        p.inputStream.bufferedReader().forEachLine { onLine(ANSI.replace(it, "")) }
+        return p.waitFor().also { process = null }
+    }
+
+    private fun launch(first: Instance) {
+        var inst = first
         try {
-            if (!paperJar.exists()) PaperDownloader.download(paperJar) { log("[remc] $it") }
+            log("[remc] ===== ${inst.name}: ${inst.label} =====")
             log("[remc] ${jre.prepare()}")
             val plan = Tuning.plan(Tuning.totalRamMb(context))
-            Tuning.applyProperties(serverDir, plan)
             log("[remc] ${plan.label}")
-            val mem = plan.xmxMb
-            val main = java.util.jar.JarFile(paperJar).use { it.manifest.mainAttributes.getValue("Main-Class") }
-                ?: error("paper.jar 에 Main-Class 가 없습니다")
-            val cmd = jre.command(
-                listOf("-Xms${minOf(mem, 1024)}M", "-Xmx${mem}M", "-XX:+UseSerialGC", "-Djava.class.path=${paperJar.absolutePath}"),
-                main, listOf("nogui"),
-            )
-            log("[remc] ${cmd.joinToString(" ")}")
-            state = State.STARTING
-            val pb = ProcessBuilder(cmd).directory(serverDir).redirectErrorStream(true)
-            pb.environment().putAll(jre.environment())
-            val p = pb.start(); process = p
-            p.inputStream.bufferedReader().forEachLine { line ->
-                console.add(line)
-                if (state == State.STARTING && line.contains("Done (")) state = State.RUNNING
+            if (inst.needsInstall) {
+                inst = Installer.install(context, inst, jre, plan.xmxMb, ::log) { cmd, dir -> runProcess(cmd, dir) }
+                current = inst
             }
-            val code = p.waitFor()
+            if (stopRequested) return
+            File(inst.dir, "eula.txt").writeText("# Accepted https://aka.ms/MinecraftEULA in ReMC\neula=true\n")
+            Props.applyManaged(inst.dir, plan.properties + rconProperties())
+            val l = Installer.launchSpec(inst)
+            l.warnings.forEach { log("[remc] 주의: $it") }
+            val mem = plan.xmxMb
+            val cmd = jre.command(listOf("-Xms${minOf(mem, 1024)}M", "-Xmx${mem}M", "-XX:+UseSerialGC") + l.jvm, l.main, l.args)
+            log("[remc] " + cmd.joinToString(" ") { if (it.length > 160) it.take(100) + "…(${it.length}자)" else it })
+            val port = Props.port(inst.dir)
+            PlayitManager.get(context).startDaemon(port)
+            state = State.STARTING
+            val type = inst.type
+            val code = runProcess(cmd, inst.dir, onStart = { p ->
+                metrics.startSampler(p, alive = { process === p }, port = { port }, running = { state == State.RUNNING }) { n ->
+                    // Paper/Purpur answer `tps` with one line; the reply is filtered out of the console in onServerLine.
+                    if (n % 3 == 0 && state == State.RUNNING && (type == ServerType.PAPER || type == ServerType.PURPUR)) {
+                        tpsAskedAt = System.currentTimeMillis(); sendCommand("tps")
+                    }
+                }
+            }, onLine = ::onServerLine)
             log("[remc] 서버 프로세스 종료 (exit=$code)")
         } catch (e: Throwable) {
-            log("[remc] 오류: ${e.message}")
+            log("[remc] 오류: ${e.message ?: e}")
         } finally {
-            process = null; state = State.STOPPED
-            onStopped?.invoke()
+            PlayitManager.get(context).stopDaemon()
+            process = null
+            val again = restartPending && !stopRequested
+            restartPending = false
+            state = State.STOPPED; current = null
+            if (again) {
+                log("[remc] 다시 시작합니다…")
+                val err = start(Instances.find(context, inst.name))
+                if (err == null) return
+                log("[remc] 재시작 실패: $err")
+            }
+            onChange?.invoke()
         }
     }
 
-    /** Graceful: send "stop", wait, then kill. */
+    private fun onServerLine(line: String) {
+        if (System.currentTimeMillis() - tpsAskedAt < 5000) {
+            TPS.find(line)?.let { m -> metrics.tps = m.groupValues[1].toDoubleOrNull(); tpsAskedAt = 0; return }
+        }
+        console.add(line)
+        if (state == State.STARTING && line.contains("Done (")) { state = State.RUNNING; metrics.runningSince = System.currentTimeMillis() }
+    }
+
+    private fun rconProperties(): Map<String, String> =
+        if (Settings.rconEnabled(context)) mapOf(
+            "enable-rcon" to "true", "rcon.port" to Settings.RCON_PORT.toString(), "rcon.password" to Settings.rconPassword(context),
+        ) else mapOf("enable-rcon" to "false")
+
+    /** Graceful: send "stop", wait, then kill. While installing, cancels the installer. */
     fun stop() {
-        val p = process ?: return
+        stopRequested = true; restartPending = false
+        val p = process
+        when (state) {
+            State.PREPARING -> { log("[remc] 준비 취소 중…"); p?.destroyForcibly() }
+            State.STARTING, State.RUNNING -> gracefulStop(p)
+            else -> {}
+        }
+    }
+
+    fun restart(): String? {
+        if (state != State.STARTING && state != State.RUNNING) return start()
+        restartPending = true
+        gracefulStop(process)
+        return null
+    }
+
+    private fun gracefulStop(p: Process?) {
+        p ?: return
         state = State.STOPPING
         thread(name = "server-stop") {
             runCatching { sendCommand("stop") }
-            if (!p.waitFor(45, TimeUnit.SECONDS)) { log("[remc] 45초 내 종료 안 됨 — 강제 종료"); p.destroyForcibly() }
+            if (!p.waitFor(45, TimeUnit.SECONDS)) { log("[remc] 45초 안에 종료되지 않아 강제 종료합니다"); p.destroyForcibly() }
         }
     }
 
     fun sendCommand(cmd: String): Boolean {
+        if (state == State.PREPARING) return false
         val p = process ?: return false
         return runCatching { p.outputStream.apply { write((cmd + "\n").toByteArray()); flush() }; true }.getOrDefault(false)
     }
 
+    /** Runs [action] and waits until a console line containing one of [patterns] appears. */
+    fun waitForLine(patterns: List<String>, timeoutMs: Long, action: () -> Unit): Boolean {
+        var since = console.nextSeq()
+        action()
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            val (n, lines) = console.read(since); since = n
+            if (lines.any { l -> patterns.any { l.contains(it) } }) return true
+            Thread.sleep(250)
+        }
+        return false
+    }
+
     companion object {
+        private val ANSI = Regex("\u001B\\[[;\\d]*[A-Za-z]")
+        private val TPS = Regex("TPS from last 1m, 5m, 15m: \\D*([\\d.]+)")
+
         @Volatile private var inst: ServerManager? = null
         fun get(ctx: Context): ServerManager =
             inst ?: synchronized(this) { inst ?: ServerManager(ctx.applicationContext).also { inst = it } }

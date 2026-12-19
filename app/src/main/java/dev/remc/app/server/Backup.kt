@@ -1,0 +1,67 @@
+package dev.remc.app.server
+
+import android.content.Context
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/** World backups as zip files in filesDir/remc/backups (visible in the Files app next to the servers). */
+object Backup {
+    private const val KEEP = 10
+    private val SMALL_FILES = listOf("server.properties", "ops.json", "whitelist.json", "banned-players.json", "banned-ips.json", "remc.properties")
+
+    /** World folders: level-name (+ Paper-style _nether/_the_end siblings). */
+    fun worldDirs(dir: File): List<File> {
+        val level = Props.get(dir, "level-name")?.ifBlank { null } ?: "world"
+        return listOf(level, "${level}_nether", "${level}_the_end").map { File(dir, it) }.filter { it.isDirectory }
+    }
+
+    fun hasWorld(dir: File) = worldDirs(dir).isNotEmpty()
+
+    fun list(ctx: Context, inst: Instance): List<File> {
+        val re = Regex("^" + Regex.escape(inst.name) + "_\\d{8}-\\d{6}_[a-z]+\\.zip$")
+        return Instances.backupsDir(ctx).listFiles()?.filter { re.matches(it.name) }?.sortedByDescending { it.lastModified() }.orEmpty()
+    }
+
+    /**
+     * Zips worlds + small config files. If [mgr] is running this very instance, saving is paused around the copy
+     * (save-off / save-all flush / save-on) so region files aren't caught half-written. Blocking.
+     */
+    fun create(ctx: Context, inst: Instance, reason: String, mgr: ServerManager?, log: (String) -> Unit): File {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
+        val out = File(Instances.backupsDir(ctx), "${inst.name}_${stamp}_$reason.zip")
+        val live = mgr != null && mgr.state == State.RUNNING && mgr.current?.dir == inst.dir
+        if (live) {
+            mgr!!.sendCommand("save-off")
+            log("[remc] 백업 준비: 월드 저장 중…")
+            if (!mgr.waitForLine(listOf("Saved the game", "saved the game"), 60_000) { mgr.sendCommand("save-all flush") })
+                log("[remc] 저장 완료 메시지를 못 봤지만 백업을 계속합니다")
+        }
+        try {
+            val worlds = worldDirs(inst.dir)
+            log("[remc] 백업 중: ${worlds.joinToString { it.name }.ifEmpty { "(월드 없음)" }} → ${out.name}")
+            val tmp = File(out.parentFile, out.name + ".part")
+            ZipOutputStream(tmp.outputStream().buffered()).use { zip ->
+                fun add(f: File) {
+                    val rel = f.relativeTo(inst.dir).path
+                    if (f.isDirectory) { f.listFiles()?.forEach { add(it) }; return }
+                    if (f.name == "session.lock") return
+                    zip.putNextEntry(ZipEntry(rel).apply { time = f.lastModified() })
+                    f.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+                worlds.forEach { add(it) }
+                SMALL_FILES.map { File(inst.dir, it) }.filter { it.isFile }.forEach { add(it) }
+            }
+            if (!tmp.renameTo(out)) error("백업 파일 이동 실패")
+        } finally {
+            if (live) mgr!!.sendCommand("save-on")
+        }
+        list(ctx, inst).drop(KEEP).forEach { it.delete() }
+        log("[remc] 백업 완료: ${out.name} (${out.length() / 1048576}MB, 최근 ${KEEP}개 보관)")
+        return out
+    }
+}

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReMC 원격 제어</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main id="login" hidden>
+  <form id="loginForm" class="card narrow">
+    <h1>ReMC 원격 제어</h1>
+    <p class="muted">폰의 ReMC 앱 → 설정 탭 → 원격 제어에 있는 비밀번호를 입력하세요.</p>
+    <input id="pw" type="password" autocomplete="current-password" placeholder="비밀번호" required>
+    <button type="submit" class="primary">로그인</button>
+    <p id="loginErr" class="err" role="alert"></p>
+  </form>
+</main>
+
+<main id="app" hidden>
+  <header class="top">
+    <div>
+      <h1>ReMC</h1>
+      <div class="status"><span id="dot" class="dot"></span><span id="state">—</span></div>
+    </div>
+    <button id="logout" class="ghost">로그아웃</button>
+  </header>
+
+  <section class="card">
+    <label class="muted" for="serverSel">서버</label>
+    <div class="row">
+      <select id="serverSel"></select>
+    </div>
+    <div id="serverLabel" class="muted small"></div>
+    <div class="row buttons">
+      <button id="start" class="primary">시작</button>
+      <button id="stop">정지</button>
+      <button id="restart">재시작</button>
+    </div>
+    <p id="actionErr" class="err" role="alert"></p>
+  </section>
+
+  <section class="card">
+    <h2>접속 주소</h2>
+    <div id="lan" class="mono"></div>
+    <div id="ext" class="mono"></div>
+  </section>
+
+  <section class="tiles" id="tiles"></section>
+
+  <section class="card">
+    <h2>콘솔</h2>
+    <pre id="console" class="console" tabindex="0"></pre>
+    <form id="cmdForm" class="row">
+      <input id="cmd" placeholder="명령 (예: list, say 안녕)" autocomplete="off">
+      <button type="submit">전송</button>
+    </form>
+  </section>
+  <p class="muted small foot">같은 Wi-Fi 안에서만 열립니다. 암호화되지 않은 연결이니 공용 Wi-Fi에서는 쓰지 마세요.</p>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

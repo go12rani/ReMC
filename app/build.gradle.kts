@@ -31,6 +31,8 @@ android {
         }
     }
 
+    testOptions { unitTests.isReturnDefaultValues = true }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -39,5 +41,7 @@ android {
 }
 
 dependencies {
-    // No third-party deps: UI is a WebView over bundled assets talking to ServerManager via a JS bridge.
+    // No runtime deps: native Views + a tiny built-in HTTP server for the LAN panel.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")   // real org.json for JVM unit tests (android.jar only has stubs)
 }

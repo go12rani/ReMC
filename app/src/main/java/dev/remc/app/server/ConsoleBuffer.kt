@@ -10,9 +10,11 @@ class ConsoleBuffer(private val capacity: Int = 2000) {
         if (lines.size > capacity) { lines.removeFirst(); firstSeq++ }
     }
 
+    @Synchronized fun nextSeq(): Long = firstSeq + lines.size
+
     /** Returns (nextSeq, lines with seq >= since). A `since` older than the buffer start is clamped. */
     @Synchronized fun read(since: Long): Pair<Long, List<String>> {
-        val start = maxOf(since, firstSeq)
+        val start = since.coerceIn(firstSeq, firstSeq + lines.size)
         val skip = (start - firstSeq).toInt()
         return (firstSeq + lines.size) to lines.drop(skip)
     }
