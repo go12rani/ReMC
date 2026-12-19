@@ -1,0 +1,18 @@
+서랍 속에 잠든 안드로이드 폰, 마인크래프트 서버로 다시 써보세요.
+
+ReMC는 안 쓰는 폰을 마인크래프트 자바판 서버로 만들어 주는 무료 앱이에요.
+설치하고 [시작] 버튼 한 번이면 서버가 켜지고, 접속 주소가 화면에 바로 떠요.
+
+· Paper · Purpur · Folia · Fabric · Forge · NeoForge · 바닐라 중에서 선택
+· 접속자 · TPS · 폰 온도까지 보이는 상태 대시보드
+· 난이도 · 게임 모드 · 화이트리스트를 스위치로
+· playit.gg 연결로 외부 접속 (무료 playit.gg 계정 필요)
+
+다운로드 👉 remc.surdo.dev (프로필 링크)
+GitHub 👉 github.com/go12rani/ReMC
+
+지금은 베타예요. 써보고 불편한 점은 댓글이나 DM으로 알려주세요.
+
+Minecraft는 Mojang Studios의 상표이며, ReMC는 Mojang·Microsoft와 관련 없는 비공식 앱입니다.
+
+#마인크래프트 #마크서버 #마인크래프트서버 #자바판 #안드로이드 #공기계활용 #사이드프로젝트 #개발
