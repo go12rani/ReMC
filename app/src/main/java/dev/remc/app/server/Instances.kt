@@ -59,7 +59,7 @@ object Instances {
     }
 
     fun find(ctx: Context, name: String): Instance? =
-        File(serversDir(ctx), name).takeIf { it.isDirectory && it.parentFile == serversDir(ctx) }?.let { load(it) }
+        File(serversDir(ctx), name).takeIf { !name.startsWith(".") && it.isDirectory && it.parentFile == serversDir(ctx) }?.let { load(it) }
 
     /** The selected server (falls back to the first one). Null only when there are no servers yet. */
     fun active(ctx: Context): Instance? {

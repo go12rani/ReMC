@@ -2,16 +2,98 @@ name: build
 on:
   push:
     branches: ['**']
+    tags: ['v*']
   pull_request:
+
+permissions:
+  contents: read
+
 jobs:
-  apk:
+  test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
-      # TODO(step 2): fetch the aarch64 JRE here and run scripts/pack-jre.sh (see CLAUDE.md "JRE sourcing")
+      - name: Browser for the web panel end-to-end test
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" playwright
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
+      - run: ./gradlew :app:testDebugUnitTest -Premc.shots="$PWD/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-report
+          path: |
+            app/build/reports/tests
+            app/build/test-console
+            shots
+
+  # The complete APK: native launcher + playit agent (built from source) + JDK. Without these the app cannot run a server.
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" > /dev/null
+          echo "REMC_NDK=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+      - run: ./scripts/build-launcher.sh
+      - uses: actions/cache@v4
+        id: playit
+        with:
+          path: app/src/main/jniLibs/arm64-v8a/libplayitd.so
+          key: playitd-${{ hashFiles('scripts/build-playit.sh') }}
+      - if: steps.playit.outputs.cache-hit != 'true'
+        run: ./scripts/build-playit.sh
+      - run: ./scripts/fetch-termux-jre.sh
       - run: ./gradlew :app:assembleDebug
+      - run: ./scripts/check-apk.sh app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
         with: { name: remc-debug-apk, path: app/build/outputs/apk/debug/*.apk }
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: bundled-files
+          path: |
+            app/src/main/jniLibs/arm64-v8a/*.so
+            app/src/main/assets/jre-manifest.txt
+
+  # Pushing a tag vX.Y.Z publishes a GitHub release with the signed APK.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, apk]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with: { name: bundled-files, path: app/src/main }
+      - name: Signing key
+        run: ./scripts/release-key.sh "$RUNNER_TEMP/remc-release.p12"
+      - name: Build
+        run: |
+          ./gradlew :app:assembleRelease
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/ReMC-${GITHUB_REF_NAME#v}.apk"
+          ./scripts/check-apk.sh "dist/ReMC-${GITHUB_REF_NAME#v}.apk" "${GITHUB_REF_NAME#v}"
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+        env:
+          REMC_KEYSTORE: ${{ runner.temp }}/remc-release.p12
+      - name: Publish
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "ReMC ${GITHUB_REF_NAME#v}" --notes-file "docs/releases/$GITHUB_REF_NAME.md"

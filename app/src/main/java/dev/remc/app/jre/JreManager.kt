@@ -87,6 +87,8 @@ class JreManager(private val context: Context) : JavaRuntime {
         "-Djava.library.path=${nativeDir.absolutePath}",
         "-Djava.io.tmpdir=${context.cacheDir.absolutePath}",
         "-Dfile.encoding=UTF-8",
+        // the console is a pipe: without these the JVM picks the "native" charset and Korean chat can turn into ???
+        "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8", "-Dstdin.encoding=UTF-8",
         "-Duser.timezone=${java.util.TimeZone.getDefault().id}",   // Android has no /etc/localtime -> JVM would say GMT
         "-Xshare:off",            // no CDS archive in the flat layout
         "-XX:-UsePerfData",       // no /tmp/hsperfdata on Android

@@ -10,7 +10,8 @@ import java.net.URL
  * reply is {"status":"success"|"fail"|"error","data":...}.
  */
 object PlayitApi {
-    private const val BASE = "https://api.playit.gg"
+    /** Changed only by tests. */
+    @Volatile internal var base = "https://api.playit.gg"
 
     class Result(val status: String, val data: Any?) {
         val ok get() = status == "success"
@@ -20,7 +21,7 @@ object PlayitApi {
     }
 
     fun call(path: String, body: JSONObject, secret: String? = null): Result {
-        val c = URL(BASE + path).openConnection() as HttpURLConnection
+        val c = URL(base + path).openConnection() as HttpURLConnection
         try {
             c.requestMethod = "POST"
             c.connectTimeout = 15000; c.readTimeout = 30000

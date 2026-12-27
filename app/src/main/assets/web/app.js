@@ -18,7 +18,8 @@ const THERMAL = (t) => t <= 1 ? 'var(--good)' : t === 2 ? 'var(--warning)' : t =
 const mb = (v) => v >= 1024 ? (v / 1024).toFixed(1) + 'GB' : v + 'MB';
 const dur = (s) => s < 60 ? s + '초' : s < 3600 ? Math.floor(s / 60) + '분' : s < 86400 ? Math.floor(s / 3600) + '시간 ' + Math.floor(s % 3600 / 60) + '분' : Math.floor(s / 86400) + '일 ' + Math.floor(s % 86400 / 3600) + '시간';
 
-let timer = null, since = 0, last = null;
+let timer = null, since = 0, last = null, busy = false;
+let picked = null;  // server chosen in the list but not started yet
 
 function showLogin() {
   clearInterval(timer); timer = null;
@@ -40,6 +41,7 @@ async function act(path, body) {
   $('actionErr').textContent = '';
   try { await api(path, body || {}); tick(); } catch (e) { $('actionErr').textContent = e.message; }
 }
+$('serverSel').addEventListener('change', () => { picked = $('serverSel').value; if (last) render(last); });
 $('start').onclick = () => act('/api/start', { server: $('serverSel').value });
 $('stop').onclick = () => act('/api/stop');
 $('restart').onclick = () => act('/api/restart');
@@ -120,23 +122,28 @@ function meter(el, frac) {
   el.style.background = frac >= 0.9 ? 'var(--critical)' : frac >= 0.75 ? 'var(--warning)' : 'var(--accent)';
 }
 
+const NEED_EULA = '폰에서 먼저 Minecraft EULA 에 동의해야 합니다.';
 function render(st) {
   last = st;
   const [label, color] = STATE[st.state] || [st.state, 'var(--ink2)'];
   $('state').textContent = label; $('dot').style.background = color;
   const sel = $('serverSel');
-  const names = st.servers.map((s) => s.name).join('\n');
+  const names = st.servers.map((s) => s.name + ' — ' + s.label).join('\n');
   if (sel.dataset.names !== names) {
     sel.replaceChildren(...st.servers.map((s) => { const o = document.createElement('option'); o.value = s.name; o.textContent = s.name + ' — ' + s.label; return o; }));
     sel.dataset.names = names;
   }
-  if (st.server && document.activeElement !== sel) sel.value = st.server.name;
+  if (st.state !== 'STOPPED' || !st.servers.some((s) => s.name === picked)) picked = null;
+  if (picked) sel.value = picked;
+  else if (st.server && document.activeElement !== sel) sel.value = st.server.name;
   sel.disabled = st.state !== 'STOPPED';
-  $('serverLabel').textContent = st.server ? st.server.label : '서버가 없습니다. 폰에서 먼저 만드세요.';
+  const shown = st.servers.find((s) => s.name === picked) || st.server;
+  $('serverLabel').textContent = shown ? shown.label : '서버가 없습니다. 폰에서 먼저 만드세요.';
   $('start').disabled = st.state !== 'STOPPED' || !st.eula;
   $('stop').disabled = !(st.state === 'STARTING' || st.state === 'RUNNING' || st.state === 'PREPARING');
   $('restart').disabled = !(st.state === 'RUNNING');
-  if (!st.eula) $('actionErr').textContent = '폰에서 먼저 Minecraft EULA 에 동의해야 합니다.';
+  if (!st.eula) $('actionErr').textContent = NEED_EULA;
+  else if ($('actionErr').textContent === NEED_EULA) $('actionErr').textContent = '';
 
   addr($('lan'), '같은 Wi-Fi: ', st.lan.length ? st.lan.join(', ') : null, 'Wi-Fi에 연결되어 있지 않습니다');
   addr($('ext'), '외부(playit): ', st.external, '설정 안 됨 또는 대기 중');
@@ -186,6 +193,9 @@ function addr(el, label, value, none) {
 function dotEl(color) { const d = document.createElement('span'); d.className = 'dot'; d.style.background = color; return d; }
 
 async function tick() {
+  // one at a time: two overlapping reads would start from the same `since` and print the same console lines twice
+  if (busy) return;
+  busy = true;
   try {
     const [st, con] = await Promise.all([api('/api/status'), api('/api/console?since=' + since)]);
     render(st);
@@ -198,8 +208,10 @@ async function tick() {
     }
     since = con.next;
     if ($('playersCard').open) loadPlayers();
-    if ($('settingsCard').open && last && last.server && settingsFor !== last.server.name && !dirty()) loadSettings();
+    if ($('settingsCard').open && last && last.server && !dirty().length
+      && (settingsFor !== last.server.name || (settings && (settings.running !== (last.state !== 'STOPPED') || (settings.pending && last.state === 'STARTING'))))) loadSettings();
   } catch (e) { /* 401 handled in api(); network blips are retried on the next tick */ }
+  finally { busy = false; }
 }
 window.addEventListener('resize', () => { if (last) render(last); });
 
@@ -268,7 +280,6 @@ $('saveSettings').onclick = async () => {
     await loadSettings();
     msg.className = 'small ok';
     msg.textContent = `저장했습니다${live}` + (r.needsRestart ? ' — 나머지는 다시 시작하면 적용됩니다.' : '');
-    $('restartApply').hidden = !r.needsRestart;
   } catch (e) {
     msg.className = 'small err'; msg.textContent = e.message;
     const el = e.key && inputsByKey[e.key];

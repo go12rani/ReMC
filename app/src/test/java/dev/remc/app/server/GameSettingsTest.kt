@@ -110,4 +110,26 @@ class GameSettingsTest {
         assertNull(GameSettings.validate("level-seed", ""))
         assertTrue(GameSettings.NAME.matches("Steve_99")); assertFalse(GameSettings.NAME.matches("스티브")); assertFalse(GameSettings.NAME.matches("a b"))
     }
+
+    /** Imported / hand-edited files may hold values outside our lists and limits. */
+    @Test fun foreignValuesDoNotBlockSavingOthers() {
+        val d = tmp.newFolder()
+        File(d, "server.properties").writeText("max-players=500\nserver-port=80\nlevel-type=default\npvp=TRUE\n")
+        val cur = GameSettings.current(d)
+        assertEquals("true", cur["pvp"])
+        val type = GameSettings.field("level-type")!!
+        assertTrue(GameSettings.choices(type, "default").any { it.first == "default" })
+        assertEquals(type.choices, GameSettings.choices(type, "minecraft:flat"))
+        assertEquals(1, GameSettings.save(d, cur + ("difficulty" to "hard"), running = false).saved)
+        assertEquals("500", Props.read(d)["max-players"]); assertEquals("default", Props.read(d)["level-type"])
+        assertEquals("max-players", GameSettings.invalid(d, cur + ("max-players" to "501"))?.first)
+    }
+
+    @Test fun onlyRealRestartEditsAskForARestart() {
+        val d = tmp.newFolder(); serverWritten(d)
+        GameSettings.save(d, mapOf("difficulty" to "hard", "white-list" to "true"), running = true) { true }
+        assertFalse(GameSettings.waitsForRestart(d))
+        GameSettings.save(d, mapOf("pvp" to "false"), running = true) { true }
+        assertTrue(GameSettings.waitsForRestart(d))
+    }
 }

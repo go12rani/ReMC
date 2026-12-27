@@ -61,8 +61,19 @@ object GameSettings {
     fun current(dir: File, tuned: Map<String, String> = emptyMap()): Map<String, String> {
         val file = Props.read(dir)
         val pend = pending(dir)
-        return FIELDS.associate { f -> f.key to (pend[f.key] ?: file[f.key] ?: tuned[f.key] ?: f.default) }
+        return FIELDS.associate { f ->
+            val v = pend[f.key] ?: file[f.key] ?: tuned[f.key] ?: f.default
+            f.key to if (f.kind == Kind.BOOL) (v.trim().lowercase() == "true").toString() else v
+        }
     }
+
+    /** Choices for a list, plus the file's own value when it isn't one of ours (older `level-type=default`, mod world types). */
+    fun choices(f: Field, value: String): List<Pair<String, String>> =
+        if (f.kind != Kind.CHOICE || f.choices.any { it.first == value }) f.choices else f.choices + (value to value.ifEmpty { "(비어 있음)" })
+
+    /** True while a saved edit still waits for a restart (edits a console command already applied don't count). */
+    fun waitsForRestart(dir: File): Boolean = pending(dir).keys.any(::needsRestart)
+    private fun needsRestart(key: String) = byKey[key]?.live == null && key != "enforce-whitelist"
 
     /** Keys whose value is chosen by ReMC from the phone's RAM and not changed by the user yet. */
     fun automatic(dir: File, tuned: Map<String, String>): Set<String> {
@@ -94,6 +105,15 @@ object GameSettings {
         }
     }
 
+    /**
+     * First problem in [values] as (key, message). Unchanged values are never a problem: a hand-edited or imported
+     * server.properties may hold something outside our limits, and that must not block saving the other settings.
+     */
+    fun invalid(dir: File, values: Map<String, String>, tuned: Map<String, String> = emptyMap()): Pair<String, String>? {
+        val cur = current(dir, tuned)
+        return values.entries.firstNotNullOfOrNull { (k, v) -> if (cur[k] == v) null else validate(k, v)?.let { k to it } }
+    }
+
     data class Result(val saved: Int, val appliedLive: List<String>, val needsRestart: Boolean)
 
     /**
@@ -101,9 +121,9 @@ object GameSettings {
      * keys that have a console command are applied right away through [send]. Stopped: written to the file.
      */
     fun save(dir: File, values: Map<String, String>, running: Boolean, tuned: Map<String, String> = emptyMap(), send: (String) -> Boolean = { false }): Result {
-        values.forEach { (k, v) -> validate(k, v)?.let { error(it) } }
         val cur = current(dir, tuned)
         val changed = LinkedHashMap<String, String>()
+        invalid(dir, values, tuned)?.let { error(it.second) }
         values.forEach { (k, v) -> val t = if (byKey.getValue(k).kind == Kind.INT) v.trim() else v; if (cur[k] != t) changed[k] = t }
         if (changed["white-list"] == "true") changed["enforce-whitelist"] = "true"   // also kick people not on the list
         if (changed.isEmpty()) return Result(0, emptyList(), false)
@@ -117,7 +137,7 @@ object GameSettings {
             }
         }
         Props.update(dir, changed)
-        val needsRestart = running && changed.keys.any { k -> byKey[k]?.live == null && k != "enforce-whitelist" }
+        val needsRestart = running && changed.keys.any(::needsRestart)
         return Result(changed.size, live, needsRestart)
     }
 
@@ -131,10 +151,10 @@ object GameSettings {
     fun toJson(dir: File, tuned: Map<String, String>): JSONObject {
         val cur = current(dir, tuned)
         val auto = automatic(dir, tuned)
-        return JSONObject().put("groups", JSONArray(GROUPS)).put("pending", pending(dir).isNotEmpty()).put("fields", JSONArray(FIELDS.map { f ->
+        return JSONObject().put("groups", JSONArray(GROUPS)).put("pending", waitsForRestart(dir)).put("fields", JSONArray(FIELDS.map { f ->
             JSONObject().put("key", f.key).put("label", f.label).put("kind", f.kind.name).put("group", f.group).put("help", f.help)
                 .put("value", cur[f.key]).put("auto", f.key in auto).put("min", f.min).put("max", f.max).put("maxLen", f.maxLen)
-                .put("choices", JSONArray(f.choices.map { JSONArray().put(it.first).put(it.second) }))
+                .put("choices", JSONArray(choices(f, cur.getValue(f.key)).map { JSONArray().put(it.first).put(it.second) }))
         }))
     }
 

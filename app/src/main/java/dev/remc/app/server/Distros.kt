@@ -64,7 +64,7 @@ class PaperFill(private val project: String, private val get: (String) -> String
         for (v in versions.filter { (it.javaMin ?: 0) <= BUNDLED_JAVA }.take(5)) {
             if (parseBuilds(get("$api/versions/${v.id}/builds")).any { it.optString("channel") == "STABLE" }) return v.id
         }
-        return versions.firstOrNull()?.id
+        return (versions.firstOrNull { (it.javaMin ?: 0) <= BUNDLED_JAVA } ?: versions.firstOrNull())?.id
     }
 
     override fun resolve(game: String, loader: String?): Artifact {
@@ -164,6 +164,7 @@ class Vanilla(private val get: (String) -> String = Http::text) : Distro {
         val meta = JSONObject(get(v.getString("url")))
         val server = meta.optJSONObject("downloads")?.optJSONObject("server") ?: error("$game 에는 서버 jar 가 없습니다")
         val java = meta.optJSONObject("javaVersion")?.optInt("majorVersion")
+        if ((java ?: 0) > BUNDLED_JAVA) error("$game 은 Java $java 이 필요해 실행할 수 없습니다 (ReMC 는 Java $BUNDLED_JAVA)")
         return Artifact(server.getString("url"), "SHA-1", server.getString("sha1"), game, java?.let { "Java $it 용" } ?: "")
     }
 }
