@@ -78,7 +78,7 @@ Termux JDK 21 의 `libjli.so` 에는 `JAVA_HOME` 처리가 없고 `/proc/self/ex
 - **live**: `LiveDistrosTest`(7종 실제 API → 기본 버전 선택 → 해시 검증 다운로드 → Main-Class 확인, 2026-12-19 전부 통과: Paper/Purpur 기본 26.3·Folia 26.3·바닐라/Fabric/Forge/NeoForge 26.4.1; NeoForge 설치기 Main-Class 는 `net.minecraftforge.installer.SimpleInstaller`). `LiveServerTest`(실제 Paper 를 호스트 Java 21 로 → SLP/TPS/RCON/백업/재시작 적용)는 **이 샌드박스 정책상 내려받은 jar 실행이 막혀 미실행** — 사람이 직접 돌려야 함.
 
 ### CI (`.github/workflows/build.yml`)
-- 푸시·PR 마다 `test`(호스트 테스트 + Playwright E2E)와 `apk`(NDK 런처 + playitd + Termux JDK 25 까지 든 **전체 APK**, `scripts/check-apk.sh` 로 검사). `v*` 태그면 `release` 잡이 서명한 `ReMC-<버전>.apk` 를 GitHub 릴리즈로 게시(본문은 `docs/releases/<태그>.md` 필수).
+- 푸시·PR 마다 `test`(호스트 테스트 + Playwright E2E)와 `apk`(NDK 런처 + playitd + Termux JDK 25 까지 든 **전체 APK**, `scripts/check-apk.sh` 로 검사). `v*` 태그면 `release` 잡이 서명한 `ReMC-<버전>.apk` 를 GitHub 릴리즈로 게시(본문은 `docs/releases/<태그>.md` 필수). 태그가 아닌 푸시에서는 같은 단계를 일회용 키로 연습만 함. Claude 세션은 태그 푸시·릴리즈 생성이 막혀 있음(403) → 사람이 GitHub 의 "Draft a new release" 에서 태그를 만들어 게시하면 워크플로가 APK 를 붙임.
 - 서명 키: `scripts/release-key.sh` 가 `signing-key` **초안 릴리즈**의 `remc-release.p12` 를 받음(없고 공개 릴리즈도 없으면 생성). 초안은 푸시 권한자만 볼 수 있음. 공개·삭제 금지.
 - 테스트 코드는 android.jar 로 컴파일되므로 `ProcessHandle` 같은 JDK 전용 API 를 쓸 수 없음.
 

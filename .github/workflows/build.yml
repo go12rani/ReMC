@@ -59,16 +59,18 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: remc-debug-apk, path: app/build/outputs/apk/debug/*.apk }
       - uses: actions/upload-artifact@v4
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push'
         with:
           name: bundled-files
+          retention-days: 1
           path: |
             app/src/main/jniLibs/arm64-v8a/*.so
             app/src/main/assets/jre-manifest.txt
 
-  # Pushing a tag vX.Y.Z publishes a GitHub release with the signed APK.
+  # A tag vX.Y.Z (pushed, or made by creating a release on GitHub) publishes the signed APK.
+  # Every other push rehearses the same steps with a throwaway key and publishes nothing.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push'
     needs: [test, apk]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -77,6 +79,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -84,24 +87,35 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - uses: actions/download-artifact@v4
         with: { name: bundled-files, path: app/src/main }
+      - name: Version
+        run: |
+          v="$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)"
+          if [ "$PUBLISH" = true ] && [ "v$v" != "$GITHUB_REF_NAME" ]; then echo "tag $GITHUB_REF_NAME but versionName $v" >&2; exit 1; fi
+          test -f "docs/releases/v$v.md"
+          echo "VERSION=$v" >> "$GITHUB_ENV"
       - name: Signing key
-        run: ./scripts/release-key.sh "$RUNNER_TEMP/remc-release.p12"
+        run: |
+          if [ "$PUBLISH" = true ]; then ./scripts/release-key.sh "$REMC_KEYSTORE"
+          else ./scripts/release-key.sh --throwaway "$REMC_KEYSTORE"; fi
+        env:
+          REMC_KEYSTORE: ${{ runner.temp }}/remc-release.p12
       - name: Build
         run: |
           ./gradlew :app:assembleRelease
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/ReMC-${GITHUB_REF_NAME#v}.apk"
-          ./scripts/check-apk.sh "dist/ReMC-${GITHUB_REF_NAME#v}.apk" "${GITHUB_REF_NAME#v}"
+          cp app/build/outputs/apk/release/app-release.apk "dist/ReMC-$VERSION.apk"
+          ./scripts/check-apk.sh "dist/ReMC-$VERSION.apk" "$VERSION"
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
         env:
           REMC_KEYSTORE: ${{ runner.temp }}/remc-release.p12
       - name: Publish
+        if: env.PUBLISH == 'true'
         # The release may already exist: creating one on GitHub makes the tag, and the tag starts this workflow.
         run: |
-          notes="docs/releases/$GITHUB_REF_NAME.md"
+          notes="docs/releases/v$VERSION.md"
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" dist/* --clobber
-            gh release edit "$GITHUB_REF_NAME" --prerelease=false --latest --title "ReMC ${GITHUB_REF_NAME#v}" --notes-file "$notes"
+            gh release edit "$GITHUB_REF_NAME" --prerelease=false --latest --title "ReMC $VERSION" --notes-file "$notes"
           else
-            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "ReMC ${GITHUB_REF_NAME#v}" --notes-file "$notes"
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "ReMC $VERSION" --notes-file "$notes"
           fi
