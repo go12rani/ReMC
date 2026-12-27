@@ -1,6 +1,5 @@
 package dev.remc.app.server
 
-import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
@@ -14,9 +13,4 @@ object Net {
             .filter { it.isSiteLocalAddress }
             .mapNotNull { it.hostAddress }
     }.getOrDefault(emptyList())
-
-    /** server-port from server.properties (written by the server on first start), default 25565. */
-    fun serverPort(serverDir: File): Int =
-        File(serverDir, "server.properties").takeIf { it.exists() }?.readLines()
-            ?.firstOrNull { it.startsWith("server-port=") }?.substringAfter('=')?.trim()?.toIntOrNull() ?: 25565
 }

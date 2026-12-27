@@ -11,6 +11,9 @@
 
 설계/함정/진행 상황은 [CLAUDE.md](CLAUDE.md) 참고.
 
+## 받기
+[릴리즈 페이지](https://github.com/go12rani/remc/releases/latest)에서 APK를 내려받아 설치하세요 (Android 10 이상, 64비트 ARM).
+
 ## 빌드
 ```bash
 echo "sdk.dir=$ANDROID_HOME" > local.properties
@@ -26,3 +29,6 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:testDebugUnitTest -Premc.live=true --tests '*Live*'   # 실제 다운로드 API·실제 Paper 서버(네트워크 필요)
 ```
 
+## 릴리즈
+`app/build.gradle.kts`의 `versionCode`·`versionName`을 올리고 `docs/releases/vX.Y.Z.md`를 쓴 뒤 `vX.Y.Z` 태그를 푸시하거나 GitHub에서 그 이름으로 릴리즈를 만들면, GitHub Actions가 테스트 → 전체 APK 빌드 → 서명 → 릴리즈 게시까지 합니다.
+서명 키는 `signing-key`라는 **초안(draft) 릴리즈**에 있습니다. 공개하거나 지우지 마세요(지우면 기존 사용자가 업데이트할 수 없음).

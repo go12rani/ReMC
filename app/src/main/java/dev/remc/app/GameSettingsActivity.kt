@@ -104,7 +104,23 @@ class GameSettingsActivity : Activity() {
         updateState()
     }
 
-    override fun onResume() { super.onResume(); updateState(); renderPlayers() }
+    /** The server can start, stop or gain players while this screen is open (also from the web panel). */
+    private val tick = object : Runnable {
+        override fun run() {
+            updateState()
+            if (playersKey != playersKey()) renderPlayers()
+            ui.postDelayed(this, 2000)
+        }
+    }
+    private var playersKey: Any? = null
+    private var typedName = ""
+    private fun playersKey(): Any {
+        val on = running && mgr.state == State.RUNNING
+        return listOf(on, if (on) mgr.metrics.status?.names.orEmpty() else null) + PLAYER_FILES.map { GameSettings.names(inst.dir, it) }
+    }
+
+    override fun onResume() { super.onResume(); if (::inst.isInitialized) { renderPlayers(); ui.post(tick) } }
+    override fun onPause() { ui.removeCallbacks(tick); super.onPause() }
 
     /** A card; [folded] ones show only a tappable header ("펼치기") until opened. */
     private fun section(title: String, folded: Boolean, content: LinearLayout.() -> Unit) = card(p).apply {
@@ -159,9 +175,10 @@ class GameSettingsActivity : Activity() {
                 getters[f.key] = { e.text.toString().trim() }; inputs[f.key] = e
             }
             Kind.CHOICE -> {
+                val choices = GameSettings.choices(f, v)
                 val sp = Spinner(this).apply {
-                    adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, f.choices.map { it.second })
-                    setSelection(f.choices.indexOfFirst { it.first == v }.coerceAtLeast(0))
+                    adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, choices.map { it.second })
+                    setSelection(choices.indexOfFirst { it.first == v }.coerceAtLeast(0))
                     onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                         override fun onItemSelected(a: AdapterView<*>?, view: View?, pos: Int, id: Long) = updateState()
                         override fun onNothingSelected(a: AdapterView<*>?) {}
@@ -171,7 +188,7 @@ class GameSettingsActivity : Activity() {
                     gravity = Gravity.CENTER_VERTICAL
                     addView(title, LinearLayout.LayoutParams(0, -2, 1f)); addView(sp)
                 })
-                getters[f.key] = { f.choices[sp.selectedItemPosition].first }
+                getters[f.key] = { choices[sp.selectedItemPosition].first }
             }
             Kind.TEXT -> {
                 val e = EditText(this).apply { setText(v); setSingleLine(); hint = f.default.ifEmpty { "비워 두기" }; addTextChangedListener(watcher) }
@@ -196,7 +213,7 @@ class GameSettingsActivity : Activity() {
         if (!::saveBtn.isInitialized) return
         val n = changed().size
         saveBtn.isEnabled = n > 0
-        val pending = GameSettings.pending(inst.dir).isNotEmpty()
+        val pending = GameSettings.waitsForRestart(inst.dir)
         restartBtn.visibility = if (running && pending) View.VISIBLE else View.GONE
         changesText.text = when {
             n > 0 -> "바뀐 설정 ${n}개 — 저장을 누르세요"
@@ -210,8 +227,8 @@ class GameSettingsActivity : Activity() {
     }
 
     private fun save() {
-        val vals = values()
-        for ((k, v) in vals) GameSettings.validate(k, v)?.let { msg ->
+        val vals = changed()
+        GameSettings.invalid(inst.dir, vals, tuned)?.let { (k, msg) ->
             reveal(k)
             inputs[k]?.let { it.error = msg; it.requestFocus() }
             return toast(msg)
@@ -240,6 +257,7 @@ class GameSettingsActivity : Activity() {
     // ---- players ----
 
     private fun renderPlayers() {
+        playersKey = playersKey()
         players.removeAllViews()
         val on = running && mgr.state == State.RUNNING
         val online = if (on) mgr.metrics.status?.names.orEmpty() else emptyList()
@@ -249,7 +267,14 @@ class GameSettingsActivity : Activity() {
         list("화이트리스트", GameSettings.names(inst.dir, "whitelist.json"), listOf(PlayerAction.WL_REMOVE, PlayerAction.OP), on)
         list("차단됨", GameSettings.names(inst.dir, "banned-players.json"), listOf(PlayerAction.PARDON), on)
 
-        val name = EditText(this).apply { setSingleLine(); hint = "플레이어 이름 (영문·숫자·_)"; isEnabled = on }
+        val name = EditText(this).apply { setSingleLine(); hint = "플레이어 이름 (영문·숫자·_)"; isEnabled = on
+            setText(typedName)   // a re-render must not eat a half-typed name
+            addTextChangedListener(object : TextWatcher {
+                override fun afterTextChanged(s: Editable?) { typedName = s.toString() }
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            })
+        }
         val go = Button(this).apply {
             text = "할 일 고르기"; isEnabled = on
             setOnClickListener {
@@ -291,6 +316,8 @@ class GameSettingsActivity : Activity() {
                 else run()
             }.setNegativeButton("닫기", null).show()
     }
+
+    private companion object { val PLAYER_FILES = listOf("ops.json", "whitelist.json", "banned-players.json") }
 
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()
 }

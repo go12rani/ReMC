@@ -5,6 +5,7 @@ import dev.remc.app.jre.JavaRuntime
 import dev.remc.app.jre.JreManager
 import dev.remc.app.playit.PlayitManager
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
@@ -32,7 +33,7 @@ class ServerManager(private val context: Context) {
     fun log(s: String) = console.add(s)
 
     @Synchronized fun start(inst: Instance? = Instances.active(context)): String? {
-        if (state != State.STOPPED) return "이미 실행 중입니다 ($state)"
+        if (state != State.STOPPED) return if (state == State.STOPPING) "서버를 끄는 중입니다. 잠시 뒤에 다시 누르세요" else "이미 실행 중입니다"
         if (inst == null) return "서버가 없습니다. 먼저 서버를 만드세요"
         if (!inst.configured) return "'${inst.name}' 의 서버 종류와 버전을 먼저 정하세요"
         if (!Settings.eula(context)) return "EULA 동의가 필요합니다"
@@ -50,8 +51,12 @@ class ServerManager(private val context: Context) {
         val pb = ProcessBuilder(cmd).directory(dir).redirectErrorStream(true)
         pb.environment().putAll(jre.environment())
         val p = pb.start(); process = p
+        // stop() may have run between the check above and `process = p`, when there was nothing to stop yet
+        if (stopRequested || restartPending) if (state == State.PREPARING) p.destroyForcibly() else gracefulStop(p)
         onStart(p)
-        p.inputStream.bufferedReader().forEachLine { onLine(ANSI.replace(it, "")) }
+        // destroyForcibly() closes the pipe under us ("Stream closed"): not an error, just the end of the output
+        try { p.inputStream.bufferedReader().forEachLine { onLine(ANSI.replace(it, "")) } }
+        catch (e: IOException) { if (p.isAlive && !stopRequested && !restartPending) throw e }
         return p.waitFor().also { process = null }
     }
 
@@ -63,13 +68,14 @@ class ServerManager(private val context: Context) {
             val plan = Tuning.plan(Tuning.totalRamMb(context))
             log("[remc] ${plan.label}")
             if (inst.needsInstall) {
-                inst = Installer.install(context, inst, jre, plan.xmxMb, ::log) { cmd, dir -> runProcess(cmd, dir) }
+                inst = Installer.install(context, inst, jre, plan.xmxMb, ::log, cancelled = { stopRequested }) { cmd, dir -> runProcess(cmd, dir) }
                 current = inst
             }
-            if (stopRequested) return
+            if (stopRequested) error("취소됨")
             File(inst.dir, "eula.txt").writeText("# Accepted https://aka.ms/MinecraftEULA in ReMC\neula=true\n")
             GameSettings.applyPending(inst.dir)   // edits saved while it was running (the old server may have overwritten them)
-            Props.applyManaged(inst.dir, plan.properties + rconProperties())
+            // the RCON switch is an explicit choice: it beats an enable-rcon=false the server (or an imported folder) wrote
+            Props.applyManaged(inst.dir, plan.properties + rconProperties(), force = if (Settings.rconEnabled(context)) setOf("enable-rcon") else emptySet())
             val l = Installer.launchSpec(inst)
             l.warnings.forEach { log("[remc] 주의: $it") }
             val mem = plan.xmxMb
@@ -93,13 +99,16 @@ class ServerManager(private val context: Context) {
                 else -> "[remc] 서버가 비정상 종료했습니다 (exit=$code). 바로 위 로그의 오류(ERROR, Exception)를 확인하세요"
             })
         } catch (e: Throwable) {
-            log("[remc] 오류: ${e.message ?: e}")
+            log(if (stopRequested) "[remc] 시작을 취소했습니다" else "[remc] 오류: ${e.message ?: e}")
         } finally {
             PlayitManager.get(context).stopDaemon()
             process = null
-            val again = restartPending && !stopRequested
-            restartPending = false
-            state = State.STOPPED; current = null
+            val again: Boolean
+            synchronized(this) {   // start() from another thread must not see STOPPED and then lose its `current`
+                again = restartPending && !stopRequested
+                restartPending = false
+                current = null; state = State.STOPPED
+            }
             if (again) {
                 log("[remc] 다시 시작합니다…")
                 val err = start(Instances.find(context, inst.name))
@@ -147,7 +156,7 @@ class ServerManager(private val context: Context) {
         log("[remc] 서버를 끄는 중… (월드 저장)")
         thread(name = "server-stop") {
             runCatching { sendCommand("stop") }
-            if (!p.waitFor(45, TimeUnit.SECONDS)) { log("[remc] 45초 안에 종료되지 않아 강제 종료합니다"); p.destroyForcibly() }
+            if (!p.waitFor(STOP_TIMEOUT_SEC, TimeUnit.SECONDS)) { log("[remc] ${STOP_TIMEOUT_SEC}초 안에 종료되지 않아 강제 종료합니다"); p.destroyForcibly() }
         }
     }
 
@@ -162,7 +171,7 @@ class ServerManager(private val context: Context) {
         var since = console.nextSeq()
         action()
         val end = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < end) {
+        while (System.currentTimeMillis() < end && process != null) {
             val (n, lines) = console.read(since); since = n
             if (lines.any { l -> patterns.any { l.contains(it) } }) return true
             Thread.sleep(250)
@@ -171,6 +180,8 @@ class ServerManager(private val context: Context) {
     }
 
     companion object {
+        /** Saving a big world on a slow phone takes a while; killing the server mid-save can corrupt it. */
+        private const val STOP_TIMEOUT_SEC = 120L
         private val ANSI = Regex("\u001B\\[[;\\d]*[A-Za-z]")
         private val TPS = Regex("TPS from last 1m, 5m, 15m: \\D*([\\d.]+)")
 

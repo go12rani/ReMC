@@ -197,4 +197,25 @@ class WebPanelTest {
         File(shots, "web-e2e.log").writeText(out)
         assertEquals(out, 0, code)
     }
+
+    /** Browsers open spare connections and send nothing; the panel must keep answering. */
+    @Test fun idleConnectionsDoNotStallThePanel() {
+        val idle = List(20) { Socket("127.0.0.1", Settings.WEB_PORT) }
+        try {
+            val t0 = System.currentTimeMillis()
+            assertEquals(200, http("GET", "/").code)
+            assertTrue("${System.currentTimeMillis() - t0}ms", System.currentTimeMillis() - t0 < 3000)
+        } finally { idle.forEach { it.close() } }
+    }
+
+    @Test fun malformedRequestsGetAnswers() {
+        val c = login()
+        assertEquals(400, http("GET", "/api/settings?server=%zz", cookie = c).code)
+        assertEquals(400, http("GET", "/api/settings?server=..", cookie = c).code)
+        assertEquals(400, http("POST", "/api/settings", "{\"server\":\"지워진 서버\",\"values\":{\"pvp\":false}}", c).code)   // must not land in another server
+        assertEquals(400, http("POST", "/api/settings", "not json", c).code)
+        assertEquals(400, http("POST", "/api/command", JSONObject().put("cmd", "say a\rstop").toString(), c).code)
+        assertEquals(200, http("GET", "/api/console?since=99999999", cookie = c).code)
+        assertEquals(404, http("GET", "/api/nope", cookie = c).code)
+    }
 }

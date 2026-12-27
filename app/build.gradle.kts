@@ -11,14 +11,21 @@ android {
         applicationId = "dev.remc.app"
         minSdk = 29          // Android 10+ (the exec-from-app-data ban is the whole reason for the jniLibs trick)
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         ndk { abiFilters += "arm64-v8a" }   // aarch64 only; Bedrock/32-bit are out of scope
+    }
+
+    // Release builds are signed only in CI (scripts/release-key.sh puts the key at $REMC_KEYSTORE).
+    val keystore = System.getenv("REMC_KEYSTORE")?.let(::file)
+    if (keystore != null) signingConfigs.create("release") {
+        storeFile = keystore; storePassword = "remc-release"; keyAlias = "remc"; keyPassword = "remc-release"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (keystore != null) signingConfig = signingConfigs.getByName("release")
         }
     }
 

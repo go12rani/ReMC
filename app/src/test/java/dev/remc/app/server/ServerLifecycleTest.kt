@@ -183,4 +183,109 @@ class ServerLifecycleTest {
         assertFalse(old.exists())
         assertFalse(File(i.dir, "paper.version").exists())
     }
+
+    /** RCON switched on after the server already wrote its default properties file. */
+    @Test fun rconSwitchWorksOnAnExistingServer() {
+        val inst = fakeServer()
+        File(inst.dir, "server.properties").appendText("enable-rcon=false\nrcon.password=\n")
+        Settings.acceptEula(ctx); Settings.setRconEnabled(ctx, true)
+        assertNull(mgr.start())
+        waitUntil(30_000, "RUNNING") { mgr.state == State.RUNNING }
+        assertTrue(consoleText(), consoleText().contains("rcon=true"))
+        assertEquals(Settings.rconPassword(ctx), Props.get(inst.dir, "rcon.password"))
+    }
+
+    /** Stop at any moment of a start must end in STOPPED, never in a server nobody can stop. */
+    @Test fun stopRightAfterStart() {
+        fakeServer(); Settings.acceptEula(ctx)
+        for (delay in listOf(0L, 1, 3, 10, 30, 60, 100, 200, 400)) {
+            assertNull(mgr.start())
+            Thread.sleep(delay)
+            mgr.stop()
+            waitUntil(20_000, "STOPPED after ${delay}ms\n" + consoleText()) { mgr.state == State.STOPPED }
+            assertNull(mgr.current)
+        }
+    }
+
+    @Test fun cancelDuringDownload() {
+        val inst = Instances.create(ctx, "받는 중", ServerType.VANILLA, "26.3", null)
+        Settings.acceptEula(ctx); Instances.setActive(ctx, inst)
+        val sock = java.net.ServerSocket(0)
+        kotlin.concurrent.thread(isDaemon = true) {
+            runCatching { sock.accept().use { s ->   // a 1 GB file at a trickle
+                s.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 1073741824\r\n\r\n".toByteArray())
+                while (true) { s.getOutputStream().write(ByteArray(1024)); Thread.sleep(20) }
+            } }
+        }
+        Distros.overrideForTests(ServerType.VANILLA, object : Distro {
+            override fun versions() = listOf(GameVersion("26.3"))
+            override fun resolve(game: String, loader: String?) = Artifact("http://127.0.0.1:${sock.localPort}/server.jar", null, null, "1")
+        })
+        try {
+            assertNull(mgr.start())
+            waitUntil(10_000, "download started") { File(inst.dir, "minecraft_server.jar.part").exists() }
+            mgr.stop()
+            waitUntil(5_000, "cancelled\n" + consoleText()) { mgr.state == State.STOPPED }
+            assertTrue(consoleText(), consoleText().contains("시작을 취소했습니다"))
+            assertFalse(File(inst.dir, "minecraft_server.jar.part").exists())
+            assertTrue(Instances.find(ctx, inst.name)!!.needsInstall)
+        } finally { Distros.overrideForTests(ServerType.VANILLA, null); sock.close() }
+    }
+
+    @Test fun findStaysInsideTheServersFolder() {
+        fakeServer("a")
+        listOf("..", ".", "", "../backups", "a/..", "/").forEach { assertNull(it, Instances.find(ctx, it)) }
+        assertEquals("a", Instances.find(ctx, "a")?.name)
+    }
+
+    @Test fun failedBackupLeavesNothingBehind() {
+        val inst = fakeServer()
+        File(inst.dir, "world").mkdirs()
+        File(inst.dir, "world/level.dat").writeText("x")
+        val zip = Backup.create(ctx, inst, "manual", null) {}
+        assertTrue(zip.exists())
+        assertEquals(listOf(zip.name), Instances.backupsDir(ctx).list()!!.toList())
+    }
+
+    @Test fun consoleNumberingRestart() {
+        val b = ConsoleBuffer(3)
+        repeat(5) { b.add("l$it") }
+        assertEquals(5L to listOf("l2", "l3", "l4"), b.read(0))
+        assertEquals(listOf("l4"), b.read(4).second)
+        assertEquals(emptyList<String>(), b.read(5).second)
+        assertEquals(3, b.read(900).second.size)   // a browser tab from before the app was restarted
+    }
+
+    /** World files come and go while the server runs; the backup must still finish and the server must save again. */
+    @Test fun backupWhileFilesAreChanging() {
+        val inst = fakeServer(); Settings.acceptEula(ctx)
+        assertNull(mgr.start())
+        val early = runCatching { Backup.create(ctx, inst, "manual", mgr) {} }   // PREPARING/STARTING: no half-written world
+        assertTrue(early.isSuccess || early.exceptionOrNull()!!.message!!.contains("켜지거나 꺼지는 중"))
+        waitUntil(30_000, "RUNNING") { mgr.state == State.RUNNING }
+        val dir = File(inst.dir, "world/playerdata").apply { mkdirs() }
+        var go = true
+        val t = kotlin.concurrent.thread { var n = 0; while (go) { val f = File(dir, "p${n++ % 200}.dat"); if (!f.delete()) f.writeText("x".repeat(500)) } }
+        try { repeat(5) { Backup.create(ctx, inst, "manual$it", mgr) {}.let { z -> ZipFile(z).use { f -> assertTrue(f.size() > 3) } } } }
+        finally { go = false; t.join() }
+        assertTrue(Instances.backupsDir(ctx).list()!!.none { it.endsWith(".part") })
+        waitUntil(5_000, "saving is on again") { consoleText().substringAfterLast("Automatic saving is now").startsWith(" enabled") }
+    }
+
+    /** Impatient tapping: any order of start/stop/restart ends in a state the user can control. */
+    @Test fun randomButtonMashing() {
+        fakeServer(); Settings.acceptEula(ctx)
+        val r = java.util.Random(7)
+        repeat(60) {
+            when (r.nextInt(3)) { 0 -> mgr.start(); 1 -> mgr.stop(); else -> mgr.restart() }
+            Thread.sleep(r.nextInt(250).toLong())
+        }
+        mgr.stop()
+        waitUntil(30_000, "STOPPED (${mgr.state})\n" + consoleText().takeLast(1500)) { mgr.state == State.STOPPED }
+        Thread.sleep(500)
+        assertEquals(State.STOPPED, mgr.state)
+        assertFalse(consoleText(), consoleText().contains("Exception"))
+        assertNull(mgr.start())
+        waitUntil(30_000, "still works") { mgr.state == State.RUNNING }
+    }
 }

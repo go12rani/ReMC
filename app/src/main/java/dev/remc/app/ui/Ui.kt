@@ -161,7 +161,7 @@ class StatTile(ctx: Context, p: Palette, labelText: String) : LinearLayout(ctx) 
     fun figure(v: View, heightDp: Int) { addView(v, LayoutParams(-1, context.dp(heightDp)).apply { topMargin = context.dp(6) }) }
 }
 
-/** Rows of [cols] equal-width tiles. */
+/** Rows of [cols] equal-width tiles. Fillers must be match_parent too: one fixed-height child collapses the row to it. */
 fun Context.grid(views: List<View>, cols: Int = 2, gapDp: Int = 8): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL
     views.chunked(cols).forEachIndexed { r, row ->
@@ -169,7 +169,7 @@ fun Context.grid(views: List<View>, cols: Int = 2, gapDp: Int = 8): LinearLayout
             row.forEachIndexed { i, v ->
                 addView(v, LinearLayout.LayoutParams(0, -1, 1f).apply { if (i > 0) leftMargin = dp(gapDp) })
             }
-            repeat(cols - row.size) { addView(View(context), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = dp(gapDp) }) }
+            repeat(cols - row.size) { addView(View(context), LinearLayout.LayoutParams(0, -1, 1f).apply { leftMargin = dp(gapDp) }) }
         }, LinearLayout.LayoutParams(-1, -2).apply { if (r > 0) topMargin = dp(gapDp) })
     }
 }

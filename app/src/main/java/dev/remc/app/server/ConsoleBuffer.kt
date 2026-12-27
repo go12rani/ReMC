@@ -12,9 +12,12 @@ class ConsoleBuffer(private val capacity: Int = 2000) {
 
     @Synchronized fun nextSeq(): Long = firstSeq + lines.size
 
-    /** Returns (nextSeq, lines with seq >= since). A `since` older than the buffer start is clamped. */
+    /**
+     * Returns (nextSeq, lines with seq >= since). A `since` older than the buffer start is clamped; one past the end
+     * comes from a page that outlived the app process (numbering restarted), so it gets everything.
+     */
     @Synchronized fun read(since: Long): Pair<Long, List<String>> {
-        val start = since.coerceIn(firstSeq, firstSeq + lines.size)
+        val start = if (since > firstSeq + lines.size) firstSeq else since.coerceAtLeast(firstSeq)
         val skip = (start - firstSeq).toInt()
         return (firstSeq + lines.size) to lines.drop(skip)
     }

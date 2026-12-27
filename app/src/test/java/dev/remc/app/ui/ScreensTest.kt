@@ -205,4 +205,59 @@ class ScreensTest {
         val a = Robolectric.buildActivity(GuideActivity::class.java).setup().get()
         Shots.take(a, "11-guide-full")
     }
+
+    /** The last (odd) tile used to collapse to 1px because of its filler. */
+    @Test fun everyTileIsVisible() {
+        tall()
+        val a = dashboard()
+        val tile = a.window.decorView.byText("저장공간")!!
+        assertTrue("height ${(tile.parent as android.view.View).height}", (tile.parent as android.view.View).height > 100)
+    }
+
+    /** Values the lists don't know must not show up as edits the user never made. */
+    @Test fun foreignLevelTypeIsNotAnEdit() {
+        val i = fakeServer("옛날 서버")
+        File(i.dir, "server.properties").appendText("level-type=default\nmax-players=500\n")
+        val a = Robolectric.buildActivity(GameSettingsActivity::class.java, Intent().putExtra("name", i.name)).setup().get()
+        Shots.idle(3)
+        val text = a.window.decorView.allText()
+        assertTrue(text, text.contains("바꾸고 싶은 항목을 고친 뒤 저장하세요"))
+    }
+
+    /** The screen follows the server and keeps a half-typed player name. */
+    @Test fun gameSettingsFollowTheServer() {
+        val i = fakeServer("친구들 서버")
+        Settings.acceptEula(ctx)
+        val a = Robolectric.buildActivity(GameSettingsActivity::class.java, Intent().putExtra("name", i.name)).setup().get()
+        assertTrue(a.window.decorView.allText().contains("서버가 켜져 있을 때 바꿀 수 있습니다"))
+        val mgr = ServerManager.get(ctx)
+        mgr.start()
+        waitUntil(30_000, "RUNNING") { mgr.state == State.RUNNING }
+        Shots.idle(3)
+        assertTrue(a.window.decorView.allText().contains("이름을 누르면 할 일을 고를 수 있습니다"))
+        a.window.decorView.byHint("플레이어 이름 (영문·숫자·_)")!!.setText("Ste")
+        mgr.sendCommand("op Alex")
+        waitUntil(5_000, "ops.json") { File(i.dir, "ops.json").exists() }
+        Shots.idle(3)
+        val text = a.window.decorView.allText()
+        assertTrue(text, text.contains("Alex  ›") && text.contains("Ste\n"))
+    }
+
+    private fun android.view.View.byHint(h: String): android.widget.EditText? = when {
+        this is android.widget.EditText && hint?.toString() == h -> this
+        this is android.view.ViewGroup -> (0 until childCount).firstNotNullOfOrNull { getChildAt(it).byHint(h) }
+        else -> null
+    }
+
+    /** No network: the current version stays selected and renaming still works. */
+    @Test fun renameOffline() {
+        val i = fakeServer("친구들 서버")
+        dev.remc.app.server.Distros.overrideForTests(ServerType.PAPER, dev.remc.app.server.PaperFill("paper") { throw java.io.IOException("offline") })
+        val a = Robolectric.buildActivity(ServerEditActivity::class.java, Intent().putExtra("name", i.name)).setup().get()
+        waitUntil(10_000, "failure shown") { Shots.idle(); a.window.decorView.allText().contains("목록을 불러오지 못했습니다") }
+        (a.window.decorView.byText("친구들 서버") as android.widget.EditText).setText("새 이름")
+        a.click("저장")
+        waitUntil(10_000, "renamed") { Shots.idle(); Instances.list(ctx).map { it.name } == listOf("새 이름") }
+        assertTrue(Instances.list(ctx).single().let { it.version == "26.3" && !it.needsInstall })
+    }
 }

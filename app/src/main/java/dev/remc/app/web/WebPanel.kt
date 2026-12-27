@@ -22,7 +22,10 @@ import java.net.Socket
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
@@ -38,7 +41,8 @@ class WebPanel private constructor(private val ctx: Context) {
     @Volatile var error: String? = null; private set
     private val sessions = ConcurrentHashMap<String, Long>()          // token -> expiry
     private val fails = ConcurrentHashMap<String, Pair<Int, Long>>()  // ip -> (count, lockedUntil)
-    private val pool = Executors.newFixedThreadPool(4)
+    private val pool = ThreadPoolExecutor(0, 32, 30, TimeUnit.SECONDS, SynchronousQueue())
+        // browsers keep idle "preconnect" sockets open; with a few threads those alone would stall the panel
     private val rnd = SecureRandom()
 
     val running get() = server != null
@@ -69,7 +73,8 @@ class WebPanel private constructor(private val ctx: Context) {
     private fun acceptLoop(s: ServerSocket) {
         while (!s.isClosed) {
             val c = try { s.accept() } catch (_: Exception) { break }
-            pool.execute { runCatching { handle(c) }; runCatching { c.close() } }
+            try { pool.execute { runCatching { handle(c) }; runCatching { c.close() } } }
+            catch (_: RejectedExecutionException) { runCatching { c.close() } }
         }
     }
 
@@ -139,7 +144,7 @@ class WebPanel private constructor(private val ctx: Context) {
         if (!allowedClient(ip)) return
         val ins = BufferedInputStream(sock.getInputStream())
         val out = sock.getOutputStream()
-        val r = parse(ins) ?: return
+        val r = try { parse(ins) ?: return } catch (e: IllegalArgumentException) { return err(out, 400, "잘못된 요청") }   // e.g. ?a=%zz
         if (!hostOk(r.headers["host"])) return err(out, 403, "IP 주소로 접속하세요")
 
         assets[r.path]?.let { name ->
@@ -167,7 +172,7 @@ class WebPanel private constructor(private val ctx: Context) {
             }
             "POST /api/command" -> {
                 val c = r.json().optString("cmd").trim()
-                if (c.isEmpty() || c.length > 1000 || c.contains('\n')) return err(out, 400, "명령이 비어 있거나 너무 깁니다")
+                if (c.isEmpty() || c.length > 1000 || c.any { it == '\n' || it == '\r' }) return err(out, 400, "명령이 비어 있거나 너무 깁니다")
                 mgr.log("> $c   (웹 제어판)")
                 if (!mgr.sendCommand(c)) return err(out, 400, "서버가 실행 중이 아닙니다")
                 json(out, 200, JSONObject().put("ok", true))
@@ -189,7 +194,7 @@ class WebPanel private constructor(private val ctx: Context) {
                 val v = b.optJSONObject("values") ?: return err(out, 400, "values 가 없습니다")
                 val values = v.keys().asSequence().associateWith { v.get(it).toString() }
                 if (values.keys.any { GameSettings.field(it) == null }) return err(out, 400, "알 수 없는 설정이 있습니다")
-                for ((k, value) in values) GameSettings.validate(k, value)?.let { return json(out, 400, JSONObject().put("error", it).put("key", k)) }
+                GameSettings.invalid(inst.dir, values, tuned())?.let { (k, msg) -> return json(out, 400, JSONObject().put("error", msg).put("key", k)) }
                 val res = try { GameSettings.save(inst.dir, values, runs(inst), tuned()) { mgr.sendCommand(it) } }
                     catch (e: Exception) { return err(out, 400, e.message ?: "저장 실패") }
                 if (res.saved > 0) mgr.log("[remc] 웹 제어판에서 게임 설정 ${res.saved}개를 바꿨습니다")
@@ -221,7 +226,8 @@ class WebPanel private constructor(private val ctx: Context) {
         }
     }
 
-    private fun target(name: String?) = name?.let { Instances.find(ctx, it) } ?: ServerManager.get(ctx).current ?: Instances.active(ctx)
+    /** The named server (null if it is gone — never silently another one); without a name the running or selected one. */
+    private fun target(name: String?) = if (name != null) Instances.find(ctx, name) else ServerManager.get(ctx).current ?: Instances.active(ctx)
     private fun runs(i: dev.remc.app.server.Instance) = ServerManager.get(ctx).let { it.state != State.STOPPED && it.current?.dir == i.dir }
     private fun tuned() = Tuning.plan(Tuning.totalRamMb(ctx)).properties
 

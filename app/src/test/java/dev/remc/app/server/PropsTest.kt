@@ -28,4 +28,19 @@ class PropsTest {
         assertEquals("false", Props.get(dir, "enable-rcon"))
         assertEquals(25565, Props.port(dir))
     }
+
+    /** The server writes `enable-rcon=false` and an empty `rcon.password=` itself; the RCON switch must still work afterwards. */
+    @Test fun rconCanBeTurnedOnAfterTheFirstRun() {
+        val dir = tmp.newFolder()
+        File(dir, "server.properties").writeText("enable-rcon=false\nrcon.password=\nrcon.port=25575\n")
+        val on = mapOf("enable-rcon" to "true", "rcon.port" to "25575", "rcon.password" to "pw")
+        Props.applyManaged(dir, on, force = setOf("enable-rcon"))
+        assertEquals("true", Props.get(dir, "enable-rcon")); assertEquals("pw", Props.get(dir, "rcon.password"))
+        Props.applyManaged(dir, mapOf("enable-rcon" to "false"))
+        assertEquals("false", Props.get(dir, "enable-rcon"))
+        // a password the user chose stays
+        Props.update(dir, mapOf("rcon.password" to "mine"))
+        Props.applyManaged(dir, on, force = setOf("enable-rcon"))
+        assertEquals("true", Props.get(dir, "enable-rcon")); assertEquals("mine", Props.get(dir, "rcon.password"))
+    }
 }

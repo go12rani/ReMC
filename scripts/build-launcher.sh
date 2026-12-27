@@ -4,7 +4,7 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}"
-ndk="$(ls -d "$sdk"/ndk/* | sort -V | tail -1)"
+ndk="${REMC_NDK:-$(ls -d "$sdk"/ndk/* | sort -V | tail -1)}"
 tc="$ndk/toolchains/llvm/prebuilt/linux-x86_64"
 out="$root/app/src/main/jniLibs/arm64-v8a"
 mkdir -p "$out"

@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import dev.remc.app.server.Tuning
+import dev.remc.app.ui.Palette
 
 /** First-run guide: battery optimization exemption, heat/charging, player count for this phone's RAM. */
 class GuideActivity : Activity() {
@@ -22,8 +23,10 @@ class GuideActivity : Activity() {
         val pad = (16 * resources.displayMetrics.density).toInt()
         val plan = Tuning.plan(Tuning.totalRamMb(this))
 
+        val p = Palette.of(this)
+
         fun text(t: String, size: Float = 14f, bold: Boolean = false) = TextView(this).apply {
-            this.text = t; textSize = size; setPadding(0, pad / 2, 0, pad / 4)
+            this.text = t; textSize = size; setTextColor(p.ink); setPadding(0, pad / 2, 0, pad / 4)
             if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
         batteryStatus = text("", 14f)
@@ -48,7 +51,7 @@ class GuideActivity : Activity() {
 
             addView(text("4. 알아두면 좋은 것", 16f, true))
             addView(text("• 서버 파일은 파일 앱의 'ReMC 서버 파일'에서 볼 수 있습니다. 수정은 서버를 정지한 뒤에 하세요.\n" +
-                "• 같은 와이파이의 친구는 화면의 접속 주소로 들어옵니다. 인터넷 너머 접속은 아직 지원하지 않습니다.\n" +
+                "• 같은 와이파이의 친구는 화면의 접속 주소로 들어옵니다. 다른 네트워크의 친구는 관리 탭의 '외부 접속(playit.gg)'을 설정하면 들어올 수 있습니다.\n" +
                 "• Minecraft EULA에 동의해야 서버가 시작됩니다(대시보드에서 동의)."))
 
             addView(Button(context).apply {
@@ -59,7 +62,7 @@ class GuideActivity : Activity() {
                 }
             })
         }
-        setContentView(ScrollView(this).apply { addView(root) })
+        setContentView(ScrollView(this).apply { setBackgroundColor(p.page); addView(root) })
     }
 
     override fun onResume() { super.onResume(); refreshBattery() }

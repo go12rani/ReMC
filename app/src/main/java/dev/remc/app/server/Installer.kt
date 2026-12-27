@@ -17,6 +17,7 @@ object Installer {
      */
     fun install(
         ctx: Context, inst: Instance, jre: JavaRuntime, heapMb: Int, log: (String) -> Unit,
+        cancelled: () -> Boolean = { false },
         runProcess: (List<String>, File) -> Int,
     ): Instance {
         val type = inst.type ?: error("서버 종류가 설정되지 않았습니다")
@@ -28,7 +29,7 @@ object Installer {
         if (!type.usesInstaller) {
             val jar = File(inst.dir, JARS.getValue(type))
             log("[remc] 다운로드: ${art.url}")
-            Http.download(art.url, jar, art.algo, art.hash) { log("[remc] $it") }
+            Http.download(art.url, jar, art.algo, art.hash, cancelled) { log("[remc] $it") }
             // a type switch leaves the previous jar behind; it would only confuse people browsing the folder
             JARS.filterKeys { it != type }.values.forEach { File(inst.dir, it).delete() }
             log("[remc] ${type.label} $version 준비 완료")
@@ -38,7 +39,7 @@ object Installer {
         // Forge / NeoForge: run their installer (`--installServer <dir>`); it writes run.sh, user_jvm_args.txt and libraries/.
         val installer = File(ctx.cacheDir, "remc-installer.jar")
         log("[remc] 설치기 다운로드: ${art.url}")
-        Http.download(art.url, installer, art.algo, art.hash) { log("[remc] $it") }
+        Http.download(art.url, installer, art.algo, art.hash, cancelled) { log("[remc] $it") }
         File(inst.dir, "run.sh").delete()
         try {
             val l = JavaArgs.translate(

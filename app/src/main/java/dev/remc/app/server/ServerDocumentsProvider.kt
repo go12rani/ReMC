@@ -93,11 +93,14 @@ class ServerDocumentsProvider : DocumentsProvider() {
     override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor =
         logged("openDocument('$documentId', $mode)") { ParcelFileDescriptor.open(resolve(documentId), ParcelFileDescriptor.parseMode(mode)) }
 
+    private fun safeName(n: String) = n.replace('/', '_').let { if (it.isEmpty() || it == "." || it == "..") "_" else it }
+
     override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String {
         val parent = resolve(parentDocumentId)
-        var f = File(parent, displayName.replace('/', '_'))
+        val wanted = File(parent, safeName(displayName))
+        var f = wanted
         var n = 1
-        while (f.exists()) f = File(parent, "${f.nameWithoutExtension} (${n++})${if (f.extension.isEmpty()) "" else "." + f.extension}")
+        while (f.exists()) f = File(parent, "${wanted.nameWithoutExtension} (${n++})${if (wanted.extension.isEmpty()) "" else "." + wanted.extension}")
         if (mimeType == Document.MIME_TYPE_DIR) f.mkdirs() else f.createNewFile()
         return idOf(f.canonicalFile)
     }
@@ -105,19 +108,21 @@ class ServerDocumentsProvider : DocumentsProvider() {
     override fun deleteDocument(documentId: String) {
         val f = resolve(documentId)
         if (f == base) throw SecurityException("cannot delete root")
-        f.deleteRecursively()
+        if (!f.deleteRecursively()) throw FileNotFoundException("delete failed")
     }
 
     override fun renameDocument(documentId: String, displayName: String): String {
         val f = resolve(documentId)
         if (f == base) throw SecurityException("cannot rename root")
-        val dst = File(f.parentFile, displayName.replace('/', '_'))
+        val dst = File(f.parentFile, safeName(displayName))
+        if (dst == f) return idOf(f)
+        if (dst.exists()) throw FileNotFoundException("'${dst.name}' already exists")   // renameTo would silently replace it
         if (!f.renameTo(dst)) throw FileNotFoundException("rename failed")
         return idOf(dst.canonicalFile)
     }
 
     override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean =
-        runCatching { val p = resolve(parentDocumentId); val c = resolve(documentId); c.path.startsWith(p.path) }.getOrDefault(false)
+        runCatching { val p = resolve(parentDocumentId); val c = resolve(documentId); c == p || c.path.startsWith(p.path + File.separator) }.getOrDefault(false)
 
     companion object {
         const val AUTHORITY = "dev.remc.app.documents"

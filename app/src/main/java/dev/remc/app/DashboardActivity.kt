@@ -366,6 +366,7 @@ class DashboardActivity : Activity() {
         toast("Paper 최신 안정 버전을 확인하는 중…")
         thread {
             val r = runCatching {
+                Instances.active(this)?.let { return@runCatching it }   // made meanwhile (e.g. the screen was rotated)
                 val d = Distros.of(ServerType.PAPER)
                 val v = d.recommended(d.versions()) ?: error("받을 수 있는 버전이 없습니다")
                 Instances.create(this, "기본 서버", ServerType.PAPER, v, null).also { Instances.setActive(this, it) }

@@ -78,16 +78,17 @@ object Props {
 
     /**
      * Writes [wanted] into server.properties without overriding values the user changed: a key is (re)written only if
-     * missing or still equal to what we wrote last time (recorded in .remc-tune). Unrelated keys are untouched.
+     * missing, empty (the server writes `rcon.password=` itself on its first start) or still equal to what we wrote last
+     * time (recorded in .remc-tune). Keys in [force] are always written. Unrelated keys are untouched.
      */
-    fun applyManaged(dir: File, wanted: Map<String, String>) {
+    fun applyManaged(dir: File, wanted: Map<String, String>, force: Set<String> = emptySet()) {
         val last = recorded(dir)
         val now = read(dir)
         val rec = LinkedHashMap(last)
         val changes = LinkedHashMap<String, String?>()
         for ((k, v) in wanted) {
             val cur = now[k]
-            if (cur == null || cur == last[k]) { changes[k] = v; rec[k] = v }
+            if (cur.isNullOrEmpty() || cur == last[k] || k in force) { changes[k] = v; rec[k] = v }
             // else: the user edited this key — leave it (and keep the old record so it stays "user-owned")
         }
         if (changes.isNotEmpty() || !file(dir).exists()) update(dir, changes)

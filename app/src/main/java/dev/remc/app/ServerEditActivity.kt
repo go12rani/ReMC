@@ -144,14 +144,21 @@ class ServerEditActivity : Activity() {
         loaderTitle.text = "${t.loaderLabel ?: ""} 버전"
         updateInfo()
         async({ val d = Distros.of(t); val vs = d.versions(); vs to d.recommended(vs) }) { r ->
-            r.onFailure { versionStatus.text = "목록을 불러오지 못했습니다 (인터넷 연결 확인): ${it.message}" }
-            r.onSuccess { (vs, rec) ->
+            val cur = orig?.takeIf { it.type == t }?.version
+            r.onFailure {
+                // offline: still allow renaming (and keep the version that is already set)
+                if (cur != null) { versions = listOf(GameVersion(cur, "현재")); versionSpinner.adapter = adapter(listOf("$cur · 현재")); onVersionSelected() }
+                versionStatus.text = "목록을 불러오지 못했습니다 (인터넷 연결 확인): ${it.message}"
+            }
+            r.onSuccess { (list, rec) ->
+                // a version that left the list must not silently turn into the newest one
+                val vs = if (cur == null || list.any { it.id == cur }) list else listOf(GameVersion(cur, "현재")) + list
                 versions = vs
                 versionSpinner.adapter = adapter(vs.map { v ->
                     listOfNotNull(v.id, v.note.ifEmpty { null }, if (v.id == rec) "권장" else null,
                         (v.javaMin ?: 0).takeIf { it > BUNDLED_JAVA }?.let { "실행 불가" }).joinToString(" · ")
                 })
-                val want = if (orig?.type == t) orig?.version else rec
+                val want = cur ?: rec
                 versionSpinner.setSelection(vs.indexOfFirst { it.id == want }.coerceAtLeast(0))
                 versionStatus.text = "${vs.size}개 버전" + (rec?.let { " · 권장 $it" } ?: "")
                 onVersionSelected()
@@ -167,12 +174,17 @@ class ServerEditActivity : Activity() {
         updateInfo()
         val t = type
         async({ val d = Distros.of(t); val ls = d.loaders(v.id); ls to d.recommendedLoader(v.id, ls) }) { r ->
-            r.onFailure { loaderSpinner.adapter = adapter(listOf("불러오지 못함: ${it.message}")) }
-            r.onSuccess { (ls, rec) ->
+            val cur = orig?.takeIf { it.type == t && it.version == v.id }?.loader
+            r.onFailure {
+                if (cur != null) { loaders = listOf(LoaderVersion(cur, "현재")); loaderSpinner.adapter = adapter(listOf("$cur · 현재")); updateInfo() }
+                else loaderSpinner.adapter = adapter(listOf("불러오지 못함: ${it.message}"))
+            }
+            r.onSuccess { (list, rec) ->
+                val ls = if (cur == null || list.any { it.id == cur }) list else listOf(LoaderVersion(cur, "현재")) + list
                 loaders = ls
                 if (ls.isEmpty()) { loaderSpinner.adapter = adapter(listOf("이 버전용 ${t.loaderLabel} 이 없습니다")); updateInfo(); return@onSuccess }
                 loaderSpinner.adapter = adapter(ls.map { l -> listOfNotNull(l.id, l.note.ifEmpty { null }, if (l.id == rec) "기본" else null).joinToString(" · ") })
-                val want = if (orig?.type == t && orig?.version == v.id) orig?.loader else rec
+                val want = cur ?: rec
                 loaderSpinner.setSelection(ls.indexOfFirst { it.id == want }.coerceAtLeast(0))
                 resolveInfo()
             }
