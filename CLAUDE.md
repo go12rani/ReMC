@@ -77,6 +77,18 @@ Termux JDK 21 의 `libjli.so` 에는 `JAVA_HOME` 처리가 없고 `/proc/self/ex
 - 테스트 JVM 은 `LC_ALL=C.UTF-8` 필수(한글 폴더 이름).
 - **live**: `LiveDistrosTest`(7종 실제 API → 기본 버전 선택 → 해시 검증 다운로드 → Main-Class 확인, 2026-12-19 전부 통과: Paper/Purpur 기본 26.3·Folia 26.3·바닐라/Fabric/Forge/NeoForge 26.4.1; NeoForge 설치기 Main-Class 는 `net.minecraftforge.installer.SimpleInstaller`). `LiveServerTest`(실제 Paper 를 호스트 Java 21 로 → SLP/TPS/RCON/백업/재시작 적용)는 **이 샌드박스 정책상 내려받은 jar 실행이 막혀 미실행** — 사람이 직접 돌려야 함.
 
+### CI (`.github/workflows/build.yml`)
+- 푸시·PR 마다 `test`(호스트 테스트 + Playwright E2E)와 `apk`(NDK 런처 + playitd + Termux JDK 25 까지 든 **전체 APK**, `scripts/check-apk.sh` 로 검사). `v*` 태그면 `release` 잡이 서명한 `ReMC-<버전>.apk` 를 GitHub 릴리즈로 게시(본문은 `docs/releases/<태그>.md` 필수).
+- 서명 키: `scripts/release-key.sh` 가 `signing-key` **초안 릴리즈**의 `remc-release.p12` 를 받음(없고 공개 릴리즈도 없으면 생성). 초안은 푸시 권한자만 볼 수 있음. 공개·삭제 금지.
+- 테스트 코드는 android.jar 로 컴파일되므로 `ProcessHandle` 같은 JDK 전용 API 를 쓸 수 없음.
+
+### 테스트로 찾은 함정 (다시 만들지 말 것)
+- 서버는 첫 실행 때 `enable-rcon=false`, 빈 `rcon.password=` 를 스스로 씀 → 빈 값은 "사용자 값"이 아님(`Props.applyManaged`), RCON 스위치가 켜져 있으면 `enable-rcon` 은 강제.
+- 가로 `LinearLayout` 줄에서 자식 하나라도 고정 높이면 `match_parent` 칸들이 그 높이로 접힘(`Ui.grid` 의 채움 칸).
+- 재시작 때 이전 playit 스레드가 늦게 끝남 → 공유 필드는 `generation` 이 같을 때만 건드림.
+- 웹 제어판: 브라우저가 빈 연결을 열어 두므로 스레드 4개로는 멈춤. 없는 서버 이름을 현재 서버로 대신하면 안 됨.
+- 실행 중 백업은 파일이 사라지거나 바뀌는 게 정상(`Backup.open`).
+
 ## playit (Step 6) 설계 메모
 - 바이너리: GitHub 릴리스는 샌드박스에서 막혀 있고 소스 빌드가 F-Droid 에도 맞음 → `scripts/build-playit.sh` 가 **고정 커밋(bddcbed, v2.0.2)** 을 `--locked` 로 aarch64-linux-android 크로스 빌드(Rust+NDK clang, rustls/ring) → `libplayitd.so`(5.6MB, bionic 전용 의존성). 업스트림 Docker 모드와 동일하게 `playitd --secret=<키> --platform-docker` 로 헤드리스 실행, 로그는 stdout → 서버 콘솔에 `[playit]` 접두사. IPC 소켓/인증서 경로는 앱 데이터로 지정.
 - 연결: 앱이 직접 claim API(`/claim/setup`,`/claim/exchange`, agent_type=self-managed)로 코드를 만들고 `https://playit.gg/claim/<code>` 를 브라우저로 열어 사용자가 승인 → 키를 `filesDir/playit/secret` 에 저장(앱 전용 권한). 비밀번호는 앱이 다루지 않음.

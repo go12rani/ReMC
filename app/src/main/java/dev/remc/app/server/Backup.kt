@@ -3,6 +3,7 @@ package dev.remc.app.server
 import android.content.Context
 import dev.remc.app.ui.Fmt
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -26,6 +27,15 @@ object Backup {
     fun list(ctx: Context, inst: Instance): List<File> {
         val re = Regex("^" + Regex.escape(inst.name) + "_\\d{8}-\\d{6}_[a-z]+\\.zip$")
         return Instances.backupsDir(ctx).listFiles()?.filter { re.matches(it.name) }?.sortedByDescending { it.lastModified() }.orEmpty()
+    }
+
+    /** Null if [f] is gone. One that exists but can't be opened was being swapped just now — or is a real error (thrown). */
+    private fun open(f: File): FileInputStream? {
+        repeat(20) {
+            try { return f.inputStream() } catch (_: FileNotFoundException) { if (!f.exists()) return null }
+            Thread.sleep(5)
+        }
+        return f.inputStream()
     }
 
     /**
@@ -54,7 +64,7 @@ object Backup {
                     if (f.isDirectory) { f.listFiles()?.forEach { add(it) }; return }
                     if (f.name == "session.lock") return
                     // a running server replaces small files (playerdata, *_old) at any time: one that is gone is not a failure
-                    val ins = try { f.inputStream() } catch (e: FileNotFoundException) { if (f.exists()) throw e else return }
+                    val ins = open(f) ?: return
                     ins.use {
                         zip.putNextEntry(ZipEntry(rel).apply { time = f.lastModified() })
                         it.copyTo(zip)
