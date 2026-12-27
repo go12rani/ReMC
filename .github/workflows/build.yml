@@ -96,4 +96,12 @@ jobs:
         env:
           REMC_KEYSTORE: ${{ runner.temp }}/remc-release.p12
       - name: Publish
-        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "ReMC ${GITHUB_REF_NAME#v}" --notes-file "docs/releases/$GITHUB_REF_NAME.md"
+        # The release may already exist: creating one on GitHub makes the tag, and the tag starts this workflow.
+        run: |
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --prerelease=false --latest --title "ReMC ${GITHUB_REF_NAME#v}" --notes-file "$notes"
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "ReMC ${GITHUB_REF_NAME#v}" --notes-file "$notes"
+          fi

@@ -16,9 +16,9 @@ if [ -n "$id" ]; then
   aid="$(jq -r --argjson i "$id" --arg a "$asset" '.[] | select(.id==$i) | .assets[] | select(.name==$a) | .id' <<<"$drafts")"
   [ -n "$aid" ] || { echo "signing-key draft has no $asset" >&2; exit 1; }
   gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$aid" > "$out"
-elif [ "$(jq '[.[] | select(.draft|not)] | length' <<<"$drafts")" != 0 ]; then
-  # a published version exists but its key is gone: a new key would break updates for everyone, so don't do it silently
-  echo "signing-key draft is missing although releases exist; restore it from the backup" >&2; exit 1
+elif [ "$(jq '[.[] | select(.draft|not) | .assets[] | select(.name|endswith(".apk"))] | length' <<<"$drafts")" != 0 ]; then
+  # a published APK exists but its key is gone: a new key would break updates for everyone, so don't do it silently
+  echo "signing-key draft is missing although an APK was already published; restore it from the backup" >&2; exit 1
 else
   keytool -genkeypair -keystore "$out" -storetype PKCS12 -storepass remc-release -alias remc -keyalg RSA -keysize 4096 \
     -validity 20000 -dname "CN=ReMC" 2>/dev/null
