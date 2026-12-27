@@ -144,7 +144,7 @@ class WebPanel private constructor(private val ctx: Context) {
         if (!allowedClient(ip)) return
         val ins = BufferedInputStream(sock.getInputStream())
         val out = sock.getOutputStream()
-        val r = parse(ins) ?: return
+        val r = try { parse(ins) ?: return } catch (e: IllegalArgumentException) { return err(out, 400, "잘못된 요청") }   // e.g. ?a=%zz
         if (!hostOk(r.headers["host"])) return err(out, 403, "IP 주소로 접속하세요")
 
         assets[r.path]?.let { name ->
@@ -226,7 +226,8 @@ class WebPanel private constructor(private val ctx: Context) {
         }
     }
 
-    private fun target(name: String?) = name?.let { Instances.find(ctx, it) } ?: ServerManager.get(ctx).current ?: Instances.active(ctx)
+    /** The named server (null if it is gone — never silently another one); without a name the running or selected one. */
+    private fun target(name: String?) = if (name != null) Instances.find(ctx, name) else ServerManager.get(ctx).current ?: Instances.active(ctx)
     private fun runs(i: dev.remc.app.server.Instance) = ServerManager.get(ctx).let { it.state != State.STOPPED && it.current?.dir == i.dir }
     private fun tuned() = Tuning.plan(Tuning.totalRamMb(ctx)).properties
 

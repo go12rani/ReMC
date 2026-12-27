@@ -255,4 +255,37 @@ class ServerLifecycleTest {
         assertEquals(emptyList<String>(), b.read(5).second)
         assertEquals(3, b.read(900).second.size)   // a browser tab from before the app was restarted
     }
+
+    /** World files come and go while the server runs; the backup must still finish and the server must save again. */
+    @Test fun backupWhileFilesAreChanging() {
+        val inst = fakeServer(); Settings.acceptEula(ctx)
+        assertNull(mgr.start())
+        val early = runCatching { Backup.create(ctx, inst, "manual", mgr) {} }   // PREPARING/STARTING: no half-written world
+        assertTrue(early.isSuccess || early.exceptionOrNull()!!.message!!.contains("켜지거나 꺼지는 중"))
+        waitUntil(30_000, "RUNNING") { mgr.state == State.RUNNING }
+        val dir = File(inst.dir, "world/playerdata").apply { mkdirs() }
+        var go = true
+        val t = kotlin.concurrent.thread { var n = 0; while (go) { val f = File(dir, "p${n++ % 200}.dat"); if (!f.delete()) f.writeText("x".repeat(500)) } }
+        try { repeat(5) { Backup.create(ctx, inst, "manual$it", mgr) {}.let { z -> ZipFile(z).use { f -> assertTrue(f.size() > 3) } } } }
+        finally { go = false; t.join() }
+        assertTrue(Instances.backupsDir(ctx).list()!!.none { it.endsWith(".part") })
+        waitUntil(5_000, "saving is on again") { consoleText().substringAfterLast("Automatic saving is now").startsWith(" enabled") }
+    }
+
+    /** Impatient tapping: any order of start/stop/restart ends in a state the user can control. */
+    @Test fun randomButtonMashing() {
+        fakeServer(); Settings.acceptEula(ctx)
+        val r = java.util.Random(7)
+        repeat(60) {
+            when (r.nextInt(3)) { 0 -> mgr.start(); 1 -> mgr.stop(); else -> mgr.restart() }
+            Thread.sleep(r.nextInt(250).toLong())
+        }
+        mgr.stop()
+        waitUntil(30_000, "STOPPED (${mgr.state})\n" + consoleText().takeLast(1500)) { mgr.state == State.STOPPED }
+        Thread.sleep(500)
+        assertEquals(State.STOPPED, mgr.state)
+        assertFalse(consoleText(), consoleText().contains("Exception"))
+        assertNull(mgr.start())
+        waitUntil(30_000, "still works") { mgr.state == State.RUNNING }
+    }
 }

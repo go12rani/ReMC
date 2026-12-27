@@ -33,6 +33,20 @@ static struct {
     int rc;
 } g;
 
+/* UTF-8 -> String through new String(byte[], "UTF-8"): NewStringUTF wants *modified* UTF-8 and mangles emoji in folder names. */
+static jstring utf8(JNIEnv *env, jclass sc, const char *s) {
+    jsize n = (jsize)strlen(s);
+    jmethodID ctor = (*env)->GetMethodID(env, sc, "<init>", "([BLjava/lang/String;)V");
+    jbyteArray b = (*env)->NewByteArray(env, n);
+    if (!ctor || !b) return NULL;
+    (*env)->SetByteArrayRegion(env, b, 0, n, (const jbyte *)s);
+    jstring cs = (*env)->NewStringUTF(env, "UTF-8");
+    jstring r = (*env)->NewObject(env, sc, ctor, b, cs);
+    (*env)->DeleteLocalRef(env, cs);
+    (*env)->DeleteLocalRef(env, b);
+    return r;
+}
+
 static void *run(void *unused) {
     (void)unused;
     void *h = dlopen(g.libjvm, RTLD_NOW | RTLD_GLOBAL);
@@ -67,7 +81,7 @@ static void *run(void *unused) {
     jclass sc = (*env)->FindClass(env, "java/lang/String");
     jobjectArray arr = (*env)->NewObjectArray(env, g.nargs, sc, NULL);
     for (int i = 0; i < g.nargs; i++) {
-        jstring s = (*env)->NewStringUTF(env, g.args[i]);
+        jstring s = utf8(env, sc, g.args[i]);
         (*env)->SetObjectArrayElement(env, arr, i, s);
         (*env)->DeleteLocalRef(env, s);
     }

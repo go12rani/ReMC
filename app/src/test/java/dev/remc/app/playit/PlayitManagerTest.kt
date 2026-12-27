@@ -89,7 +89,9 @@ class PlayitManagerTest {
 
     private fun link() { File(ctx.filesDir, "playit").mkdirs(); File(ctx.filesDir, "playit/secret").writeText("s3cr3t\n") }
     private fun pids() = if (starts.exists()) starts.readLines().map { it.toLong() } else emptyList()
-    private fun alive(pid: Long) = ProcessHandle.of(pid).map { it.isAlive }.orElse(false)
+    // (android.jar has no ProcessHandle)
+    private fun kill(sig: String, pid: Long) = ProcessBuilder("kill", sig, "$pid").redirectErrorStream(true).start().waitFor() == 0
+    private fun alive(pid: Long) = kill("-0", pid)
 
     @Test fun linksEvenIfTheNetworkBlinks() {
         drop = 1
@@ -142,7 +144,7 @@ class PlayitManagerTest {
         val m = PlayitManager.get(ctx)
         m.startDaemon(25565)
         waitUntil(10_000, "online") { m.state == PlayitState.ONLINE }
-        ProcessHandle.of(pids()[0]).get().destroyForcibly()
+        kill("-9", pids()[0])
         waitUntil(10_000, "second agent") { pids().size == 2 && m.state == PlayitState.ONLINE }
     }
 }
